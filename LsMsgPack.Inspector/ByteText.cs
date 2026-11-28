@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace LsMsgPackMcp
+namespace LsMsgPackInspector
 {
   /// <summary>
-  /// Bytes written as text, as an agent passes them: what MsgPackExplorer accepts from the clipboard and the VS Code extension's bytesFromText.ts
+  /// Bytes written as text, as the explorers take them from the clipboard and agents pass them to the MCP server: the same formats as the VS Code extension's bytesFromText.ts
   /// (hex, base64, delimited hex or decimal values, Python bytes literals).
   /// </summary>
   public static class ByteText
@@ -94,6 +94,27 @@ namespace LsMsgPackMcp
         return FromBase64(Regex.Replace(trimmed, "\\s+", string.Empty));
 
       throw new FormatException(string.Concat("The text does not seem to hold bytes. ", SupportedFormats));
+    }
+
+    /// <summary>
+    /// The bytes as hex in pairs separated by spaces ("81 A5 6D ..."), as the explorers copy them; <see cref="Parse"/> reads it back.
+    /// </summary>
+    public static string ToHex(byte[] bytes)
+    {
+      if (bytes.Length == 0)
+        return string.Empty;
+      const string digits = "0123456789ABCDEF";
+      char[] chars = new char[bytes.Length * 3 - 1];
+      for (int t = bytes.Length - 1; t >= 0; t--)
+      {
+        int b = bytes[t];
+        int i = t * 3;
+        chars[i] = digits[b >> 4];
+        chars[i + 1] = digits[b & 0xF];
+        if (i + 2 < chars.Length)
+          chars[i + 2] = ' ';
+      }
+      return new string(chars);
     }
 
     public static byte[] FromHex(string hex)

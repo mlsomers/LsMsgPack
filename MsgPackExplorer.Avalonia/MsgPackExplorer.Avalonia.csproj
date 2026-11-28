@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\Packaging.props" />
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Nullable>disable</Nullable>
+    <RootNamespace>MsgPackExplorerAvalonia</RootNamespace>
+    <AssemblyName>MsgPackExplorer.Avalonia</AssemblyName>
+    <Description>MsgPack Explorer for Linux, macOS and Windows: explore and validate MsgPack data from files or the clipboard (tree, hex view, properties, the objects it was written from with LsMsgPack's indexed schema and type ids, search). A .NET tool: lsmsgpack-explorer [file].</Description>
+    <!-- Framework-dependent and portable: runs with the user's dotnet on any OS, as a .NET tool (as lsmsgpack-mcp) -->
+    <SelfContained>false</SelfContained>
+    <RollForward>Major</RollForward>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationIcon>Explore.ico</ApplicationIcon>
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>lsmsgpack-explorer</ToolCommandName>
+    <PackageId>LsMsgPack.Explorer</PackageId>
+    <Title>MsgPack Explorer</Title>
+    <PackageTags>msgpack;messagepack;explorer;viewer;debugger;validation;avalonia;dotnet-tool</PackageTags>
+    <PackageIcon>Explore_256.png</PackageIcon>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseKeepTrack|AnyCPU'">
+    <Optimize>True</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Explore.ico" LogicalName="Explore.ico" />
+    <None Include="Explore_256.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+  </ItemGroup>
+
+  <!-- SkiaSharp and HarfBuzzSharp bring native libraries for every platform: the package leaves out what .NET 8 does not run on (LoongArch, RISC-V, Android,
+       32-bit x86 Linux) and the debug symbols of the Windows libraries (80 MB of the 190). Removed from the resolved package assets, so deps.json does not list them
+       either (the host reports a listed file that is missing). -->
+  <Target Name="LeaveOutUnusedNativeAssets" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Extension)' == '.pdb' or $([System.Text.RegularExpressions.Regex]::IsMatch('%(RuntimeIdentifier)', '(loongarch64|riscv64|bionic|^linux-x86$)'))" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The KeepTrack build of the library: the one of this build when it is one (the solution builds it in the same run; Visual Studio does not build references,
+       so another configuration would be whatever is in its bin folder), otherwise ReleaseKeepTrack -->
+  <PropertyGroup>
+    <KeepTrackConfiguration>ReleaseKeepTrack</KeepTrackConfiguration>
+    <KeepTrackConfiguration Condition="$(Configuration.EndsWith('KeepTrack'))">$(Configuration)</KeepTrackConfiguration>
+  </PropertyGroup>
+
+  <!-- The model, and the KeepTrack builds it needs referenced here too: a transitive reference would get the configuration of this project (see LsMsgPack.Inspector) -->
+  <ItemGroup>
+    <ProjectReference Include="..\LsMsgPack.Inspector\LsMsgPack.Inspector.csproj" />
+    <ProjectReference Include="..\ObjectDebugger\ObjectDebugger.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
+    <ProjectReference Include="..\LsMsgPackDebug\LsMsgPackDebug.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
+    <ProjectReference Include="..\LsMsgPackCore\LsMsgPack.Core.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
+    <ProjectReference Include="..\LsMsgPack.Lz4\LsMsgPack.Lz4.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
+  </ItemGroup>
+
+</Project>

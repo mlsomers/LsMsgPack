@@ -1,4 +1,4 @@
-using LsMsgPackMcp;
+using LsMsgPackInspector;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 
@@ -68,6 +68,18 @@ namespace LsMsgPackMcpServerTests
       Assert.ThrowsExactly<FormatException>(() => ByteText.Parse("12, 300"));
       Assert.ThrowsExactly<FormatException>(() => ByteText.Parse("hello world"));
       Assert.ThrowsExactly<FormatException>(() => ByteText.Parse("b'\\xZZ'"));
+    }
+
+    /// <summary>
+    /// "Copy hex" of the explorers: pairs separated by spaces, read back by Parse.
+    /// </summary>
+    [TestMethod]
+    public void ToHexRoundTrip()
+    {
+      Assert.AreEqual("82 A4 4E FF", ByteText.ToHex(Expected));
+      Assert.AreEqual("0A", ByteText.ToHex(new byte[] { 10 }));
+      Assert.AreEqual(string.Empty, ByteText.ToHex(new byte[0]));
+      CollectionAssert.AreEqual(Expected, ByteText.Parse(ByteText.ToHex(Expected)));
     }
   }
 }
