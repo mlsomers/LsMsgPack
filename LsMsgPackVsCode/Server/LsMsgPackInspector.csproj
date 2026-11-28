@@ -8,7 +8,7 @@
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <RootNamespace>LsMsgPackInspector</RootNamespace>
     <AssemblyName>LsMsgPackInspector</AssemblyName>
-    <Description>The backend of the MsgPack Explorer extension for VS Code: reads MsgPack data with LsMsgPack (KEEPTRACK) and answers the extension's requests (JSON lines over stdin/stdout).</Description>
+    <Description>The backend of the MsgPack Explorer extension for VS Code: reads MsgPack data with LsMsgPack.Inspector (KEEPTRACK) and answers the extension's requests (JSON lines over stdin/stdout).</Description>
     <!-- Framework-dependent and portable: the extension runs it with the user's dotnet (any OS) -->
     <SelfContained>false</SelfContained>
     <UseAppHost>false</UseAppHost>
@@ -42,6 +42,8 @@
        (a solution build would build them, and their references, in the configuration of the solution: AdditionalProperties wins over it,
        without the solution properties the references of ObjectDebugger keep it too) -->
   <ItemGroup>
+    <!-- The model (InspectorDocument): shared with the cross-platform explorer -->
+    <ProjectReference Include="..\..\LsMsgPack.Inspector\LsMsgPack.Inspector.csproj" />
     <ProjectReference Include="..\..\ObjectDebugger\ObjectDebugger.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
     <ProjectReference Include="..\..\LsMsgPackDebug\LsMsgPackDebug.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
     <ProjectReference Include="..\..\LsMsgPackCore\LsMsgPack.Core.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />

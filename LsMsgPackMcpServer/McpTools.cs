@@ -1,4 +1,5 @@
 ﻿using LsMsgPack;
+using LsMsgPackInspector;
 using ObjectDebugger;
 using System;
 using System.Collections.Generic;

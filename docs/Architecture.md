@@ -12,10 +12,12 @@
 | `LsMsgPackMvc` | `LsMsgPack.AspNet.Mvc` | Model binder and action result for ASP.NET MVC 5 (.NET Framework 4.5 through 4.8). |
 | `LsMsgPack.SignalR` | `LsMsgPack.SignalR` | A SignalR hub protocol on LsMsgPack for the server and the .NET client ("lsmsgpack", or "messagepack" with the bytes of Microsoft's protocol), see [SignalR.md](SignalR.md). |
 | `MsgPackExplorer` | `MsgPackExplorer.exe` | The WinForms debugging tool (Windows, .NET Framework). The `MsgPackExplorer` UserControl can be used in other tools, like the two below. |
+| `MsgPackExplorer.Avalonia` | `LsMsgPack.Explorer` (.NET tool `lsmsgpack-explorer`) | MsgPack Explorer on Avalonia for Linux, macOS and Windows (files, clipboard, objects, search), on `LsMsgPack.Inspector`. See its [README](../MsgPackExplorer.Avalonia/README.md). |
 | `LsMsgPackFiddlerInspector` | `LsMsgPackFiddlerInspector.dll` | A tiny wrapper that makes MsgPack Explorer a Fiddler Inspector. |
 | `LsMsgPackVisualStudioPlugin` | Visual Studio extension | MsgPack Explorer as a debugger visualizer for `byte[]`, `List<byte>`, streams and more. |
 | `ObjectDebugger` | `ObjectDebugger.dll` | Rebuilds the objects of a payload without their types (type and property names from the indexed schema), and the search of the explorers. Used by MsgPack Explorer and the VS Code extension. |
-| `LsMsgPackVsCode` | VS Code extension | MsgPack Explorer for VS Code (TypeScript webview), for values of the debugged program and `.msgpack` files. `Server/` (`LsMsgPackInspector`, net8.0) reads the data with LsMsgPackDebug (KEEPTRACK) and ObjectDebugger for it. See its [README](../LsMsgPackVsCode/README.md). |
+| `LsMsgPack.Inspector` | `LsMsgPack.Inspector.dll` (not packed) | `InspectorDocument`: what the explorers show (tree, offsets, hex colors, property grid, validation, objects, search) as a model without a UI, read with LsMsgPackDebug (KEEPTRACK) and ObjectDebugger. |
+| `LsMsgPackVsCode` | VS Code extension | MsgPack Explorer for VS Code (TypeScript webview), for values of the debugged program and `.msgpack` files. `Server/` (`LsMsgPackInspector`, net8.0) answers the webview's requests with `LsMsgPack.Inspector`. See its [README](../LsMsgPackVsCode/README.md). |
 | `LsMsgPackMcpServer` | `LsMsgPackMcp` (.NET tool `lsmsgpack-mcp`) | MsgPack for AI agents: an MCP server and command line tool that decode payloads into text (with ObjectDebugger), and read bytes from the debugger of VS Code or Visual Studio through their extensions. See [Mcp.md](Mcp.md). |
 | `MicroFramework` | | An old copy of the sources for the .NET Micro Framework. It doesn't link the current library files. |
 

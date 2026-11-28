@@ -94,7 +94,7 @@ graph BT
 
 Solid arrows are the packages of this repository, dotted ones external dependencies. The web formatters depend on LsMsgPack only, so add `LsMsgPackDebug` yourself when you want to inspect data. Both serializers share `LsMsgPack.Core` and its namespaces (`LsMsgPack.*`), so attributes, type resolvers and filters work with either. `LsMsgPack.Data` writes the rows of ADO.NET data readers as MsgPack and reads dumps back as a `DbDataReader`, see [docs/DataReader.md](docs/DataReader.md). `LsMsgPack.SignalR` is the SignalR hub protocol, see [docs/SignalR.md](docs/SignalR.md). `LsMsgPack.Lz4` compresses the body with LZ4 (`Compression = Lz4Compression.Block`, MessagePack-CSharp's format), see [docs/Compression.md](docs/Compression.md).
 
-Not in the diagram, because they aren't referenced by your code: the .NET tools `LsMsgPack.Mcp` ([`lsmsgpack-mcp`](#ai-agents-mcp), MsgPack for AI agents) and `LsMsgPack.TypeScript` ([`lsmsgpack-ts`](#typescript), TypeScript models for the web formatters), which bring their own copies of the libraries, and the npm package [`@lsmsgpack/client`](#typescript).
+Not in the diagram, because they aren't referenced by your code: the .NET tools `LsMsgPack.Explorer` ([`lsmsgpack-explorer`](#msgpack-explorer-for-linux-macos-and-windows), the explorer on any OS), `LsMsgPack.Mcp` ([`lsmsgpack-mcp`](#ai-agents-mcp), MsgPack for AI agents) and `LsMsgPack.TypeScript` ([`lsmsgpack-ts`](#typescript), TypeScript models for the web formatters), which bring their own copies of the libraries, and the npm package [`@lsmsgpack/client`](#typescript).
 
 Compatibility with other implementations
 ----------------------------------------
@@ -131,6 +131,18 @@ F# records, options, unions and lists are written and read without setup: an opt
 Properties are written by their .NET names, or converted for readers in other languages (`invoiceDate`, `invoice_date`) by a naming policy: `PropertyNamingPolicy`, `DictionaryKeyPolicy` and `EnumNamingPolicy` take the same policies as System.Text.Json (`MsgPackNamingPolicy.CamelCase`, `SnakeCaseLower`...), and readers take the converted and the .NET names: see [docs/NamingPolicies.md](docs/NamingPolicies.md).
 
 Data that doesn't match your classes exactly (older or newer versions, a misspelled name) is read anyway, like the JSON serializers do. Pass an `out ReadDifferences` to `Deserialize` to find out what was skipped, counted per class and property, with the paths of the objects: see [docs/ReadDifferences.md](docs/ReadDifferences.md). An older version of a service that reads, changes and writes back an object keeps the members it doesn't have in a `MsgPackExtensionData` (or a `[JsonExtensionData]` dictionary) and writes them again: see [docs/ExtensionData.md](docs/ExtensionData.md). A class can run code before and after it's written or read, for example to validate what it read (`IMsgPackOnDeserialized`, or System.Text.Json's `IJsonOnDeserialized`): see [docs/Callbacks.md](docs/Callbacks.md). `Populate` reads a payload into an object you already have, and the options can read into the objects members already hold: see [docs/Populate.md](docs/Populate.md).
+
+MsgPack Explorer for Linux, macOS and Windows
+---------------------------------------------
+
+[MsgPack Explorer](MsgPackExplorer.Avalonia/README.md) (`lsmsgpack-explorer`) is the explorer as a desktop application on any OS: open MsgPack files or bytes from the clipboard (hex, base64, decimal values), see every value with its offset, its bytes, the issues of the encoding and the objects the data was written from, and search it. A .NET tool, it needs the .NET 8 runtime:
+
+```bash
+dotnet tool install -g LsMsgPack.Explorer
+lsmsgpack-explorer data.msgpack
+```
+
+![Screenshot of MsgPack Explorer](https://github.com/mlsomers/LsMsgPack/raw/HEAD/MsgPackExplorer.Avalonia/Screenshot.png "MsgPack Explorer")
 
 Standalone Debugger (for Windows)
 ---------------------------------

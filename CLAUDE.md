@@ -21,7 +21,9 @@ Project-specific notes live in a `CLAUDE.md` next to each project (loaded when y
 | `LsMsgPackUnityStubs/` | look-alikes of Unity's types in an assembly named `UnityEngine.CoreModule`, for the unit tests of the Unity rules (docs/Unity.md) |
 | `LsMsgPackUnitySmokeTest/` | Unity itself (editor, Mono and IL2CPP players): a Unity project, not in the solution; needs Unity installed (see its CLAUDE.md) |
 | `ObjectDebugger/` | rebuilds object trees from payloads without the types; validation; search |
+| `LsMsgPack.Inspector/` | `InspectorDocument`: what the explorers show (tree, hex colors, property grid, issues, objects, search) as a model without a UI; used by the VS Code server and the cross-platform explorer |
 | `MsgPackExplorer/`, `LsMsgPackFiddlerInspector/`, `LsMsgPackVisualStudioPlugin/` | Windows-only tools (old-style .NET Framework projects) |
+| `MsgPackExplorer.Avalonia/` | MsgPack Explorer on Avalonia for any OS (on `LsMsgPack.Inspector`): the .NET tool `lsmsgpack-explorer` (package `LsMsgPack.Explorer`) |
 | `LsMsgPackVsCode/` | VS Code extension "MsgPack Explorer" + `Server/` (LsMsgPackInspector) |
 | `LsMsgPackMcpServer/` | MCP server / CLI `lsmsgpack-mcp` |
 | `LsMsgPackTypeScript/` | `lsmsgpack-ts`, TypeScript model generator |
