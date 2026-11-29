@@ -576,6 +576,57 @@ namespace LsMsgPack.IO
     }
 
     /// <summary>
+    /// DateTimes as <see cref="TryReadDateTime"/> reads them without a call: the native extension of a Utc or Unspecified value (as <c>MsgPackOptions.FromNative</c> reads it; a Local one is converted
+    /// to the reader's time zone, data beyond <see cref="DateTime.MaxValue"/> throws: both by the reader of the type), and the 32 and 64 bit timestamps unless <see cref="MsgPackOptions.ReadDateTimeKind"/>
+    /// is Local (<see cref="TryReadTimestamp"/>, <see cref="MsgPackOptions.FromTimestamp(DateTime, DateTimeKind)"/>).
+    /// </summary>
+    /// <inheritdoc cref="ReadInt32s"/>
+    internal int ReadDateTimes(Span<DateTime> target)
+    {
+      byte[] buffer = Buf;
+      int pos = Pos;
+      int end = End;
+      if (pos >= end || (uint)end > (uint)buffer.Length)
+        return 0;
+      ref byte data = ref buffer[0];
+      ref DateTime to = ref MemoryMarshal.GetReference(target);
+      bool swap = _littleEndian != BitConverter.IsLittleEndian;
+      bool timestamps = _dateTimeKind != DateTimeKind.Local;
+      int t = 0;
+      while (t < target.Length && end - pos >= 6)
+      {
+        ref byte at = ref Unsafe.Add(ref data, pos);
+        byte code = Unsafe.Add(ref at, 1);
+        if (at == 0xD7 && end - pos >= 10)
+        {
+          ulong bits = U64(ref Unsafe.Add(ref at, 2), swap);
+          if (code == (byte)MsgPackOptions.DateTimeExtensionType)
+          {
+            if ((long)bits < 0 || (bits & 0x3FFFFFFFFFFFFFFF) > MaxDateTimeTicks)
+              break;
+            Unsafe.As<DateTime, ulong>(ref Unsafe.Add(ref to, t++)) = bits; // Utc or Unspecified: the DateTime's one field, as FromNative makes it
+          }
+          else if (code == 0xFF && timestamps)
+            Unsafe.Add(ref to, t++) = new DateTime(ZeroTicks + (long)(bits & 0x3FFFFFFFF) * TimeSpan.TicksPerSecond + (long)(bits >> 34) / 100, _dateTimeKind);
+          else
+            break;
+          pos += 10;
+        }
+        else if (at == 0xD6 && code == 0xFF && timestamps)
+        {
+          Unsafe.Add(ref to, t++) = new DateTime(ZeroTicks + U32(ref Unsafe.Add(ref at, 2), swap) * TimeSpan.TicksPerSecond, _dateTimeKind);
+          pos += 6;
+        }
+        else
+          break;
+      }
+      Pos = pos;
+      return t;
+    }
+
+    private const ulong MaxDateTimeTicks = 3155378975999999999; // DateTime.MaxValue.Ticks
+
+    /// <summary>
     /// sbyte, short, ushort, uint and ulong: the integer formats with a value that fits the type (IntegerReader: <see cref="TryReadAnyInt64"/>, for ulong <see cref="TryReadUInt64"/>, then the range of the type).
     /// A value that does not fit stops the loop: the reader of the type reports the overflow.
     /// </summary>

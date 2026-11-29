@@ -185,6 +185,74 @@ namespace LsMsgPackUnitTests
     }
 
     /// <summary>
+    /// DateTime arrays and lists (LsMsgPack writes and reads them in bulk in the native format, Local values and other formats by the reader of DateTime): the bytes and the values
+    /// as LsMsgPackDebug writes and reads them, for every ReadDateTimeKind, both byte orders, written natively and as timestamps.
+    /// </summary>
+    [TestMethod]
+    public void DateTimeCollections_AsLsMsgPackWritesAndReadsThem()
+    {
+      DateTime[] moments = new List<DateTime>(Moments()).ToArray();
+      foreach (EndianAction endian in new[] { EndianAction.SwapIfCurrentSystemIsLittleEndian, EndianAction.NeverSwap })
+      {
+        foreach (DateTimeKind kind in new[] { DateTimeKind.Utc, DateTimeKind.Local, DateTimeKind.Unspecified })
+        {
+          LsMsgPackSerializer lt = new LsMsgPackSerializer(new LsMsgPackOptions { UseIndexedSchema = false, EndianAction = endian, ReadDateTimeKind = kind, UseRegisteredContexts = false });
+          foreach (DateTimeFormat format in new[] { DateTimeFormat.Native, DateTimeFormat.Timestamp })
+          {
+            MsgPackSettings ls = new MsgPackSettings { UseIndexedSchema = false, EndianAction = endian, ReadDateTimeKind = kind, DateTimeFormat = format };
+            byte[] data = MsgPackSerializer.Serialize(moments, typeof(DateTime[]), ls);
+            if (format == DateTimeFormat.Native)
+            {
+              CollectionAssert.AreEqual(data, lt.Serialize(moments), $"DateTime[], {endian}");
+              CollectionAssert.AreEqual(data, lt.Serialize(new List<DateTime>(moments)), $"List<DateTime>, {endian}");
+            }
+            DateTime[] expected = (DateTime[])MsgPackSerializer.Deserialize(typeof(DateTime[]), data, ls);
+            DateTime[] array = lt.Deserialize<DateTime[]>(data);
+            List<DateTime> list = lt.Deserialize<List<DateTime>>(data);
+            Assert.HasCount(expected.Length, array);
+            Assert.HasCount(expected.Length, list);
+            for (int t = 0; t < expected.Length; t++)
+            {
+              string what = $"{moments[t]:O} ({moments[t].Kind}) written {format}, read as {kind}, {endian}";
+              Assert.AreEqual(expected[t].Ticks, array[t].Ticks, what);
+              Assert.AreEqual(expected[t].Kind, array[t].Kind, what);
+              Assert.AreEqual(expected[t].Ticks, list[t].Ticks, what);
+              Assert.AreEqual(expected[t].Kind, list[t].Kind, what);
+            }
+          }
+        }
+      }
+    }
+
+    /// <summary>
+    /// A native DateTime beyond DateTime.MaxValue among valid ones is refused as by a DateTime alone; nil and other values among them read as alone.
+    /// </summary>
+    [TestMethod]
+    public void DateTimeArrays_OtherValuesAmongThem()
+    {
+      byte[] valid = Plain.Serialize(new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)); // d7 06 + 8 bytes
+      byte[] beyond = (byte[])valid.Clone();
+      beyond[2] = 0x3F; // ticks of 0x3Fxx...: beyond MaxValue, Kind Unspecified
+      byte[] data = new byte[1 + 3 * valid.Length];
+      data[0] = 0x93;
+      valid.CopyTo(data, 1);
+      beyond.CopyTo(data, 1 + valid.Length);
+      valid.CopyTo(data, 1 + 2 * valid.Length);
+      Assert.ThrowsExactly<MsgPackException>(() => Plain.Deserialize<DateTime>(beyond));
+      Assert.ThrowsExactly<MsgPackException>(() => Plain.Deserialize<DateTime[]>(data));
+      Assert.ThrowsExactly<MsgPackException>(() => Plain.Deserialize<List<DateTime>>(data));
+
+      byte[] mixed = new byte[1 + 2 * valid.Length + 1 + 6];
+      mixed[0] = 0x94;
+      valid.CopyTo(mixed, 1);
+      mixed[1 + valid.Length] = 0xC0; // nil
+      new byte[] { 0xD6, 0xFF, 0, 0, 0, 1 }.CopyTo(mixed, 2 + valid.Length); // a timestamp of 1 second
+      valid.CopyTo(mixed, 8 + valid.Length);
+      DateTime[] read = Plain.Deserialize<DateTime[]>(mixed);
+      CollectionAssert.AreEqual(new[] { Plain.Deserialize<DateTime>(valid), default(DateTime), new DateTime(1970, 1, 1, 0, 0, 1, DateTimeKind.Utc), Plain.Deserialize<DateTime>(valid) }, read);
+    }
+
+    /// <summary>
     /// Strings of up to 300 chars, ASCII and with one other char at every position (LsMsgPack checks and converts ASCII strings of up to 255 chars in blocks of 4, 8 and 16 bytes or chars, overlapping).
     /// </summary>
     private static IEnumerable<string> AsciiAndOtherStrings()

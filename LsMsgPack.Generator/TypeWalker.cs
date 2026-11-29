@@ -112,6 +112,7 @@ namespace LsMsgPack.Generator
         case SpecialType.System_UInt64:
         case SpecialType.System_Boolean:
         case SpecialType.System_Decimal:
+        case SpecialType.System_DateTime: // in DateTimeFormat.Native, the default
           return true;
       }
       return element.MetadataName == "Guid" && element.ContainingType is null && element.ContainingNamespace?.ToDisplayString() == "System";

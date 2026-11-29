@@ -1056,6 +1056,32 @@ namespace LsMsgPack.IO
     }
 
     /// <summary>
+    /// DateTimes in <see cref="DateTimeFormat.Native"/>: the same bytes as <see cref="NativeDateTime"/> writes per value. A DateTime is one 64 bit field holding the ticks and the Kind, for Utc
+    /// and Unspecified exactly what <see cref="System.DateTime.ToBinary"/> returns (the ticks and the Kind as they are), so it is only called for Local values (the top bit set).
+    /// </summary>
+    internal void NativeDateTimes(ReadOnlySpan<DateTime> values)
+    {
+      bool swap = _littleEndian != BitConverter.IsLittleEndian;
+      ReadOnlySpan<ulong> data = MemoryMarshal.Cast<DateTime, ulong>(values);
+      for (int from = 0; from < data.Length; from += NumberBlock)
+      {
+        ReadOnlySpan<ulong> block = data.Slice(from, Math.Min(NumberBlock, data.Length - from));
+        Ensure(block.Length * 10);
+        ref byte to = ref MemoryMarshal.GetReference(new Span<byte>(Buf, Pos, block.Length * 10));
+        for (int t = 0, at = 0; t < block.Length; t++, at += 10)
+        {
+          ulong bits = block[t];
+          if ((long)bits < 0) // Local: the ticks in UTC with the flag
+            bits = (ulong)values[from + t].ToBinary();
+          Unsafe.Add(ref to, at) = 0xD7;
+          Unsafe.Add(ref to, at + 1) = (byte)MsgPackOptions.DateTimeExtensionType;
+          Unsafe.WriteUnaligned(ref Unsafe.Add(ref to, at + 2), swap ? BinaryPrimitives.ReverseEndianness(bits) : bits);
+        }
+        Pos += block.Length * 10;
+      }
+    }
+
+    /// <summary>
     /// sbyte, short, ushort, uint and ulong: the same bytes as <see cref="SByte"/>, <see cref="Int16"/>, <see cref="UInt16"/>, <see cref="UInt32"/> and <see cref="UInt64"/> write.
     /// </summary>
     internal void Integers<T>(ReadOnlySpan<T> values) where T : struct

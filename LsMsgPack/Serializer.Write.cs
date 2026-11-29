@@ -541,6 +541,7 @@ namespace LsMsgPack
       if (element == typeof(ulong)) return Create<ulong, TCreator>(collection, creator);
       if (element == typeof(bool)) return Create<bool, TCreator>(collection, creator);
       if (element == typeof(Guid)) return Create<Guid, TCreator>(collection, creator);
+      if (element == typeof(DateTime)) return Create<DateTime, TCreator>(collection, creator);
       return Create<decimal, TCreator>(collection, creator);
     }
 
@@ -585,8 +586,8 @@ namespace LsMsgPack
     /// <summary>
     /// The arrays (T[]) and lists (List&lt;T&gt;, net8.0: <c>CollectionsMarshal</c>) whose values are written and read in bulk (see <see cref="Numbers"/>): of int, long, float or double (written the same with any options),
     /// and of sbyte, short, ushort, uint, ulong, bool, Guid or decimal when the options write and read the element type as such (its <see cref="TypeKind"/>: not with a custom extension for it, nor Guids
-    /// and decimals in another <see cref="GuidFormat"/> or <see cref="DecimalFormat"/>; decimals with the built-in <see cref="DecimalExtension"/>). Not DateTime: a loop without the call per value
-    /// wrote 1000 of them 5-8% faster and read them as fast, the timestamp is most of it. Sets (<see cref="HashSet{T}"/>) of these types too (<see cref="InBulk"/>).
+    /// and decimals in another <see cref="GuidFormat"/> or <see cref="DecimalFormat"/>; decimals with the built-in <see cref="DecimalExtension"/>), and of DateTime in <see cref="DateTimeFormat.Native"/>
+    /// (not as timestamps: a loop without the call per value wrote 1000 of them 5-8% faster and read them as fast, the timestamp is most of it). Sets (<see cref="HashSet{T}"/>) of these types too (<see cref="InBulk"/>).
     /// </summary>
     /// <returns>The element type, or null for other types</returns>
     internal Type Bulk(Type type, out bool list)
@@ -625,6 +626,7 @@ namespace LsMsgPack
       else if (element == typeof(ulong)) kind = TypeKind.UInt64;
       else if (element == typeof(bool)) kind = TypeKind.Bool;
       else if (element == typeof(Guid)) kind = TypeKind.Guid;
+      else if (element == typeof(DateTime)) kind = TypeKind.DateTime; // DateTimeFormat.Native (the default), not the timestamp
       else if (element == typeof(decimal)) return GetTypeInfo(element).Kind == TypeKind.Extension && GetTypeInfo(element).Extension is DecimalExtension builtIn && builtIn.TypeCode != -1; // the built-in extension (-1 is read as a timestamp)
       else return false;
       return GetTypeInfo(element).Kind == kind;
