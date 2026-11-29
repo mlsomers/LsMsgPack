@@ -18,8 +18,11 @@ namespace LsMsgPackInspector
   /// {"id":2,"method":"search","doc":"a","text":"abc","matchCase":false}
   /// {"id":3,"method":"close","doc":"a"}
   /// {"id":4,"method":"version"}
+  /// {"id":5,"method":"parse","text":"81 A1 61 01"}
   /// </code>
-  /// The response is <c>{"id":1,"result":...}</c> or <c>{"id":1,"error":"..."}</c>. "load" without data reads the data of the document again (other settings).
+  /// The response is <c>{"id":1,"result":...}</c> or <c>{"id":1,"error":"..."}</c>. "load" without data reads the data of the document again (other settings),
+  /// with <c>"path"</c> it reads a file, with <c>"hexBytes":false</c> the result leaves out <see cref="LoadResult.HexBytes"/> (a client that reads the bytes of the hex view itself).
+  /// "parse" gives the bytes of text as the explorers take it from the clipboard (<see cref="ByteText.Parse"/>: hex, base64, delimited values...) as base64.
   /// <para>With a file name as argument it writes the model of that file (for trying it out): <c>LsMsgPackInspector file.msgpack [--objects]</c>.</para>
   /// </summary>
   public static class Program
@@ -97,6 +100,9 @@ namespace LsMsgPackInspector
             case "version":
               result = GetVersion();
               break;
+            case "parse":
+              result = Convert.ToBase64String(ByteText.Parse(GetString(root, "text") ?? string.Empty));
+              break;
             default:
               throw new ArgumentException(string.Concat("Unknown method: ", method));
           }
@@ -142,9 +148,11 @@ namespace LsMsgPackInspector
       if (root.TryGetProperty("largeValueLimit", out JsonElement largeValues) && largeValues.ValueKind == JsonValueKind.Number)
         settings.LargeValueLimit = largeValues.GetInt64();
 
-      if (path != null)
-        return document.LoadFile(path, settings);
-      return document.Load(data is null ? null : Convert.FromBase64String(data), settings);
+      LoadResult result = path != null ? document.LoadFile(path, settings) : document.Load(data is null ? null : Convert.FromBase64String(data), settings);
+      // The client has the data (or reads the file itself): base64 of up to 256 MiB would only make the response large
+      if (root.TryGetProperty("hexBytes", out JsonElement hexBytes) && hexBytes.ValueKind == JsonValueKind.False)
+        result.HexBytes = null;
+      return result;
     }
 
     private static InspectorDocument GetDocument(string doc, Dictionary<string, InspectorDocument> documents)

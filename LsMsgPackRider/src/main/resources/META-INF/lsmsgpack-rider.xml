@@ -1,0 +1,11 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="com.intellij">
+    <!-- View as MsgPack after .NET byte[] values (Variables, Watches, hover popups): first, a value shows one link (with Rider's Explore in a menu) -->
+    <rider.debugger.link.provider implementation="lsmsgpack.explorer.RiderMsgPackLinkProvider" order="first"/>
+  </extensions>
+  <actions>
+    <reference ref="LsMsgPack.ExploreFile">
+      <add-to-group group-id="SolutionExplorerPopupMenu" anchor="last"/>
+    </reference>
+  </actions>
+</idea-plugin>
