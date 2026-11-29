@@ -15,7 +15,7 @@ byte[] data = LsMsgPack.LsMsgPackSerializer.Default.Serialize(order);
 Order copy = LsMsgPack.LsMsgPackSerializer.Default.Deserialize<Order>(data);
 ```
 
-**LsMsgPack** is the serializer to use: about 3-5x as fast as System.Text.Json, with 35-47% smaller payloads. The `LsMsgPackDebug` package is the slower one that builds a tree of MsgPack items for inspecting data, see [which package](#which-package). For ASP.NET, add [a formatter](#aspnet-integration) instead, it brings LsMsgPack along.
+**LsMsgPack** is the serializer to use: about 3.5-6.5x as fast as System.Text.Json, with 35-47% smaller payloads. The `LsMsgPackDebug` package is the slower one that builds a tree of MsgPack items for inspecting data, see [which package](#which-package). For ASP.NET, add [a formatter](#aspnet-integration) instead, it brings LsMsgPack along.
 
 **Not sure where to start?** The [setup wizard](docs/Wizard/README.md) asks a few questions (files or network, who reads the data, JavaScript or not) and ends with the packages, settings and code for your case.
 
@@ -49,7 +49,7 @@ Which package
 
 Install **LsMsgPack** to serialize: it is the fast serializer (streaming, source generator, presets for other MsgPack libraries), and the web formatters build on it. Install **LsMsgPackDebug** only to look inside MsgPack data (item tree, validation, the explorers). `LsMsgPack.Core` comes with both. The two write exactly the same data with the same settings and read each other's output:
 
-- **LsMsgPack**: use this for normal use. It writes and reads directly from and to your objects. On the invoices of the benchmark it writes and reads about 4.5-5.5x as fast as System.Text.Json, with 35-47% smaller payloads. It also has presets for exchanging data with MessagePack-CSharp, Nerdbank.MessagePack and non-.NET libraries. The web formatters use it. How it compares with MessagePack-CSharp and Nerdbank.MessagePack (benchmarks, and when to pick which): [docs/Comparison.md](docs/Comparison.md).
+- **LsMsgPack**: use this for normal use. It writes and reads directly from and to your objects. On the invoices of the benchmark it writes and reads about 5-6.5x as fast as System.Text.Json, with 35-47% smaller payloads. It also has presets for exchanging data with MessagePack-CSharp, Nerdbank.MessagePack and non-.NET libraries. The web formatters use it. How it compares with MessagePack-CSharp and Nerdbank.MessagePack (benchmarks, and when to pick which): [docs/Comparison.md](docs/Comparison.md).
 - **LsMsgPackDebug**: use this when you really want to inspect MsgPack data in your app. It builds a tree of MsgPack items (maps, arrays, strings...) that you can walk, for any payload, also when you don't have the classes. That makes it much slower: about 2-4x slower than System.Text.Json.
 
 ### NuGet packages

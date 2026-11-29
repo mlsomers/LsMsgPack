@@ -1,6 +1,6 @@
 ﻿# LsMsgPack
 
-LsMsgPack is the MessagePack (MsgPack) serializer to use: a fast serializer for .NET classes, used like the xml and json serializers. It writes and reads your objects directly, without an intermediate item tree. On the invoices of the benchmark it writes and reads about 4.5-5.5x as fast as System.Text.Json, with 35-47% smaller payloads.
+LsMsgPack is the MessagePack (MsgPack) serializer to use: a fast serializer for .NET classes, used like the xml and json serializers. It writes and reads your objects directly, without an intermediate item tree. On the invoices of the benchmark it writes and reads about 5-6.5x as fast as System.Text.Json, with 35-47% smaller payloads.
 
 To look inside MsgPack data (an item tree, validation), use [LsMsgPackDebug](https://www.nuget.org/packages/LsMsgPackDebug) instead.
 
