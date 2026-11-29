@@ -12,13 +12,13 @@ using System.Threading.Tasks;
 namespace LsMsgPackMcp
 {
   /// <summary>
-  /// A running IDE (VS Code or Visual Studio with the MsgPack Explorer extension) that reads bytes from its debugger for the MCP server.
+  /// A running IDE (VS Code, Visual Studio or a JetBrains IDE with the MsgPack Explorer extension) that reads bytes from its debugger for the MCP server.
   /// <para>The extension listens on 127.0.0.1 and writes a lock file in <see cref="IdeBridge.LockDirectory"/> with its port and a random token
   /// (only the user can read it). When the extension starts the MCP server itself, it passes them in <see cref="IdeBridge.PortVariable"/> and <see cref="IdeBridge.TokenVariable"/>.</para>
   /// </summary>
   public sealed class IdeConnection
   {
-    /// <summary>"vscode" or "visualstudio"</summary>
+    /// <summary>"vscode", "visualstudio", "rider" or "jetbrains" (the other JetBrains IDEs)</summary>
     public string Ide { get; set; }
 
     /// <summary>E.g. "Visual Studio Code 1.105.0", for the agent and the user</summary>
@@ -143,14 +143,14 @@ namespace LsMsgPackMcp
     }
 
     /// <summary>
-    /// The IDE to ask: the one named (its pid, "vscode" or "visualstudio"), otherwise the only one, otherwise the one whose workspace holds the current directory.
+    /// The IDE to ask: the one named (its pid, "vscode", "visualstudio" or "rider"), otherwise the only one, otherwise the one whose workspace holds the current directory.
     /// </summary>
     /// <exception cref="IdeBridgeException">None found, or several and none can be picked</exception>
     public static IdeConnection Pick(List<IdeConnection> connections, string wanted, string currentDirectory)
     {
       if (connections.Count == 0)
         throw new IdeBridgeException(
-          "No IDE with the MsgPack Explorer extension is running (VS Code: the \"MsgPack Explorer (LsMsgPack)\" extension, Visual Studio: the \"MsgPack Debugger Extension\"). " +
+          "No IDE with the MsgPack Explorer extension is running (VS Code: the \"MsgPack Explorer (LsMsgPack)\" extension, Visual Studio: the \"MsgPack Debugger Extension\", Rider and other JetBrains IDEs: the \"MsgPack Explorer (LsMsgPack)\" plugin). " +
           "Start debugging in one of them, or pass the bytes to msgpack_decode instead.");
 
       List<IdeConnection> candidates = connections;
@@ -182,7 +182,7 @@ namespace LsMsgPackMcp
       }
       if (best != null)
         return best;
-      throw new IdeBridgeException(string.Concat("Several IDEs are running, pass ide (a pid, or vscode / visualstudio) to pick one: ", Describe(candidates)));
+      throw new IdeBridgeException(string.Concat("Several IDEs are running, pass ide (a pid, or vscode / visualstudio / rider) to pick one: ", Describe(candidates)));
     }
 
     private static StringComparison PathComparison

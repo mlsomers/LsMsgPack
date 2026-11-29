@@ -32,6 +32,10 @@ class ExplorerSettings : SimplePersistentStateComponent<ExplorerSettings.Options
     var chunkSize by property(49152)
     /** Empty: Rider's own runtime, else dotnet on the PATH */
     var dotnetPath by string("")
+    /** The bridge for AI agents: the MCP server (lsmsgpack-mcp) reads bytes from the debugger of this IDE */
+    var mcpEnabled by property(true)
+    /** Agents may read any expression, not only variable and member paths (an application setting: no project can turn it on) */
+    var mcpAllowAnyExpression by property(false)
   }
 
   /** The settings of a load, with the objects shown, hidden or as the data looks ("auto"). */

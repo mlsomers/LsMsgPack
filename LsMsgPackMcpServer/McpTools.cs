@@ -99,8 +99,8 @@ namespace LsMsgPackMcp
         {
           Name = "msgpack_debug_status",
           Title = "MsgPack: debugger status",
-          Description = "Lists the IDEs (VS Code, Visual Studio) with the MsgPack Explorer extension, their debug sessions and where the program is paused. Call it first when the bytes are in a program being debugged.",
-          InputSchema = Schema(Prop("ide", "string", "Which IDE when several run: its pid, \"vscode\" or \"visualstudio\". Optional.")),
+          Description = "Lists the IDEs (VS Code, Visual Studio, Rider and other JetBrains IDEs) with the MsgPack Explorer extension, their debug sessions and where the program is paused. Call it first when the bytes are in a program being debugged.",
+          InputSchema = Schema(Prop("ide", "string", "Which IDE when several run: its pid, \"vscode\", \"visualstudio\" or \"rider\". Optional.")),
           Handler = DebugStatusAsync
         },
         new Tool()
@@ -109,7 +109,7 @@ namespace LsMsgPackMcp
           Title = "MsgPack: variables of the paused frame",
           Description = "The variables of the stack frame selected in the debugger (locals, arguments, this), with their types. Variables that can hold MsgPack bytes (byte[], Stream, Memory<byte>, List<byte>, HttpContent, Uint8Array, bytes...) are marked with *.",
           InputSchema = Schema(
-            Prop("ide", "string", "Which IDE when several run: its pid, \"vscode\" or \"visualstudio\". Optional."),
+            Prop("ide", "string", "Which IDE when several run: its pid, \"vscode\", \"visualstudio\" or \"rider\". Optional."),
             Prop("all", "boolean", "Also the variables that cannot hold bytes (default: true, marked ones first).")),
           Handler = DebugLocalsAsync
         },
@@ -123,7 +123,7 @@ namespace LsMsgPackMcp
           ReadOnly = false, // the IDE evaluates the expression in the program (a stream that cannot seek is consumed, after the user agrees)
           InputSchema = Schema(new JsonObject[] {
             Prop("expression", "string", "The variable or member path holding the bytes, evaluated in the selected stack frame."),
-            Prop("ide", "string", "Which IDE when several run: its pid, \"vscode\" or \"visualstudio\". Optional."),
+            Prop("ide", "string", "Which IDE when several run: its pid, \"vscode\", \"visualstudio\" or \"rider\". Optional."),
             Prop("maxBytes", "integer", "Read at most this many bytes (default 16 MiB)."),
             Prop("schemaStore", "string", "A path to the LsMsgPack SchemaStore of the program (e.g. _options.SchemaStore): read when the payload refers to a cached schema (WriteSchemaReference) so the property names are known."),
             Prop("saveTo", "string", "Also write the bytes to this file (e.g. to keep them as a test fixture).")

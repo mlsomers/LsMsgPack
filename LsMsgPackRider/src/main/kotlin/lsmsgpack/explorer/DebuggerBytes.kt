@@ -175,20 +175,7 @@ object DebuggerBytes {
       private var error: String? = null
 
       override fun run(indicator: ProgressIndicator) {
-        val settings = ExplorerSettings.getInstance().state
-        val options = ReadOptions(
-          chunkSize = settings.chunkSize,
-          maxBytes = settings.maxBytes,
-          confirmConsume = { message -> confirm(project, message) },
-          progress = { read, total ->
-            indicator.text2 = if (total > 0) "$read of $total bytes" else "$read bytes"
-            if (total > 0) {
-              indicator.isIndeterminate = false
-              indicator.fraction = read.toDouble() / total
-            }
-          },
-          isCancelled = { indicator.isCanceled },
-          parseText = { text -> InspectorService.getInstance().client().parse(text).get() })
+        val options = readOptions(project, indicator, ExplorerSettings.getInstance().state.maxBytes) { message -> confirm(project, message) }
         val errors = ArrayList<String>()
         val access = XDebuggerAccess(session) { indicator.isCanceled }
         if (expression != null) {
@@ -262,8 +249,23 @@ object DebuggerBytes {
     "ireadonlylist", "ilist", "icollection", "ireadonlycollection")
   private val ByteTypes = setOf("memorystream", "httpcontent", "bytearraycontent", "readonlymemorycontent", "httpresponsemessage")
 
+  /** How the reader reads in a background task: the chunk size of the settings, progress and cancelling in [indicator], strings parsed by the inspector. */
+  fun readOptions(project: Project, indicator: ProgressIndicator, maxBytes: Int, confirmConsume: (String) -> Boolean): ReadOptions = ReadOptions(
+    chunkSize = ExplorerSettings.getInstance().state.chunkSize,
+    maxBytes = maxBytes,
+    confirmConsume = confirmConsume,
+    progress = { read, total ->
+      indicator.text2 = if (total > 0) "$read of $total bytes" else "$read bytes"
+      if (total > 0) {
+        indicator.isIndeterminate = false
+        indicator.fraction = read.toDouble() / total
+      }
+    },
+    isCancelled = { indicator.isCanceled },
+    parseText = { text -> InspectorService.getInstance().client().parse(text).get() })
+
   /** Asked on the UI thread, the reader waits for the answer. */
-  private fun confirm(project: Project, message: String): Boolean {
+  fun confirm(project: Project, message: String): Boolean {
     var answer = false
     ApplicationManager.getApplication().invokeAndWait({
       answer = Messages.showOkCancelDialog(project, message, "MsgPack Explorer", "Read It", Messages.getCancelButton(), Messages.getWarningIcon()) == Messages.OK

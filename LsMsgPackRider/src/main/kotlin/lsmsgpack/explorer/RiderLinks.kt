@@ -38,3 +38,12 @@ class RiderMsgPackLinkProvider : RiderDebuggerLinkProvider {
     val Providers = ExtensionPointName.create<RiderDebuggerLinkProvider>("com.intellij.rider.debugger.link.provider")
   }
 }
+
+/** The .NET type of a value of Rider's debugger (the runtime type, else the declared one), e.g. byte[]; null for other values. Only called in Rider. */
+object RiderValueTypes {
+  fun typeOf(value: XValue): String? {
+    val dotNet = value as? IDotNetValue ?: return null
+    val type = (dotNet.objectProperties as? ObjectPropertiesProxy)?.instanceType ?: dotNet.objectProxy.declaredType ?: return null
+    return type.displayName.takeIf { it.isNotBlank() } ?: type.clrFullName
+  }
+}

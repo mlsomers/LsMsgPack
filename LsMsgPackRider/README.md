@@ -26,6 +26,8 @@ The toolbar has three menus and the search:
 
 Search with Enter/Shift+Enter or F3/Shift+F3 (**Match Case** is the toggle beside the search box); Ctrl+F goes to the search box. Data from the debugger, the clipboard and selections opens in the **MsgPack Explorer** tool window (dock it at a side or the bottom, or let it float: the toolbar wraps when it is narrow), files in an editor tab; **File** moves them between the two.
 
+AI agents read MsgPack through the MCP server `lsmsgpack-mcp`, which comes with the plugin: it decodes data and files into JSON with comments, and reads the bytes of variables of the paused program through this IDE (only variable and member paths such as `buffer` or `this._payload` unless **Settings | Tools | MsgPack Explorer** allows any expression; a stream that cannot seek is only read after you confirm). **Tools | MsgPack Explorer | Copy MCP Server Configuration...** copies its configuration for Claude Code, for the JSON of Junie, the AI Assistant and other agents (`mcpServers`), or for VS Code and Visual Studio; with the .NET tool installed (`dotnet tool install -g LsMsgPack.Mcp`) the configuration uses it. See [MsgPack for AI agents](https://github.com/mlsomers/LsMsgPack/blob/master/LsMsgPackMcpServer/README.md).
+
 Files are read by the backend itself (a file larger than memory works: values over 16 MiB keep only their ends, and the hex view shows at most 256 MiB of a file).
 
 ## Install
@@ -37,4 +39,4 @@ cd LsMsgPackRider
 ./gradlew buildPlugin    # build/distributions/lsmsgpack-explorer-<version>.zip
 ```
 
-The build needs the .NET SDK (it publishes the backend) and a Java 25 JDK, such as the JetBrains Runtime of a Rider install (`JAVA_HOME=<rider>/jbr`). It builds against the Rider in `riderPath` of `gradle.properties`, or downloads Rider when there is none.
+The build needs the .NET SDK (it publishes the backend and the MCP server) and a Java 25 JDK, such as the JetBrains Runtime of a Rider install (`JAVA_HOME=<rider>/jbr`). It builds against the Rider in `riderPath` of `gradle.properties`, or downloads Rider when there is none.

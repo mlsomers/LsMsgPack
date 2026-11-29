@@ -38,7 +38,7 @@ Options:
   --endian <action>           SwapIfCurrentSystemIsLittleEndian (default), NeverSwap or AlwaysSwap.
   --stop-on-error             Stop at the first breaking error (default: read on, a best guess).
   --schemas <file>            A SchemaStore export (or a schema) for payloads that refer to a cached schema.
-  --ide <pid|vscode|visualstudio>  debug: which IDE when several run.
+  --ide <pid|ide name>        debug: which IDE when several run (vscode, visualstudio, rider).
   --schema-store <path>       debug read: the program's SchemaStore (e.g. _options.SchemaStore).
   --save-to <file>            debug read: also write the bytes to a file.
   --max-bytes <n>             debug read: read at most this many bytes.

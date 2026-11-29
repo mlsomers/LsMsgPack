@@ -8,6 +8,8 @@
     <a href="https://github.com/mlsomers/LsMsgPack">LsMsgPack</a> (or maps with names as keys).
     <p>The explorer of the VS Code extension and the cross-platform MsgPack Explorer, with the same backend (LsMsgPack.Inspector).
     It runs on the .NET runtime Rider brings, or the <code>dotnet</code> on the PATH in other IDEs.</p>
+    <p>AI agents (Claude Code, Junie, the AI Assistant...) read MsgPack through the MCP server <code>lsmsgpack-mcp</code> that comes with it, also the bytes of variables
+    of the paused program (Tools | MsgPack Explorer | Copy MCP Server Configuration).</p>
   ]]></description>
 
   <depends>com.intellij.modules.platform</depends>
@@ -23,6 +25,8 @@
                 canCloseContents="true" doNotActivateOnStart="true"/>
     <!-- View as MsgPack after byte[] values in the Variables, Watches and hover popups: first, a node shows one link (with Rider's Explore in a menu) -->
     <xdebugger.nodeLinkActionProvider implementation="lsmsgpack.explorer.MsgPackNodeLinkProvider" order="first"/>
+    <!-- The bridge for AI agents (the MCP server lsmsgpack-mcp reads from the debugger), started with the first project -->
+    <postStartupActivity implementation="lsmsgpack.explorer.McpStartup"/>
     <applicationConfigurable parentId="tools" instance="lsmsgpack.explorer.ExplorerConfigurable" id="lsmsgpack.explorer" displayName="MsgPack Explorer"/>
   </extensions>
 
@@ -34,6 +38,9 @@
               description="Shows the bytes on the clipboard (hex, base64, delimited values, a copied file) in the MsgPack Explorer"/>
       <action id="LsMsgPack.InspectExpression" class="lsmsgpack.explorer.InspectExpressionAction" text="Inspect Expression..."
               description="Reads the bytes of an expression of the paused program (byte[], Stream, List&lt;byte&gt;, Memory&lt;byte&gt;, HttpContent, a base64 string)"/>
+      <separator/>
+      <action id="LsMsgPack.CopyMcpConfiguration" class="lsmsgpack.explorer.CopyMcpConfigurationAction" text="Copy MCP Server Configuration..."
+              description="Copies the configuration of the MCP server (lsmsgpack-mcp) for an AI agent: it decodes MsgPack and reads bytes from the debugger of this IDE"/>
     </group>
     <!-- The debugger's Variables and Watches -->
     <action id="LsMsgPack.ViewVariable" icon="lsmsgpack.explorer.ExplorerIcons.Explorer" class="lsmsgpack.explorer.ViewVariableAction" text="View as MsgPack"

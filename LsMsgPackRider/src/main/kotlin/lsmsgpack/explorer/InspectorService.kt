@@ -45,12 +45,17 @@ class InspectorService : Disposable {
     fun getInstance(): InspectorService = service()
 
     /** LsMsgPackInspector.dll in the plugin's folder (-Dlsmsgpack.inspector=... for another build). */
-    fun inspectorAssembly(): Path {
-      System.getProperty("lsmsgpack.inspector")?.let { return Path.of(it) }
+    fun inspectorAssembly(): Path = bundledAssembly("lsmsgpack.inspector", "inspector", "LsMsgPackInspector.dll", "The MsgPack inspector")
+
+    /** LsMsgPackMcp.dll, the MCP server (lsmsgpack-mcp) in the plugin's folder (-Dlsmsgpack.mcp=... for another build). */
+    fun mcpAssembly(): Path = bundledAssembly("lsmsgpack.mcp", "mcp", "LsMsgPackMcp.dll", "The MCP server")
+
+    private fun bundledAssembly(property: String, folder: String, file: String, what: String): Path {
+      System.getProperty(property)?.let { return Path.of(it) }
       val plugin = PluginManagerCore.getPlugin(PluginId.getId(PluginIdText)) ?: throw IOException("The MsgPack Explorer plugin is not loaded.")
-      val assembly = plugin.pluginPath.resolve("inspector").resolve("LsMsgPackInspector.dll")
+      val assembly = plugin.pluginPath.resolve(folder).resolve(file)
       if (!Files.isRegularFile(assembly))
-        throw IOException("The MsgPack inspector is missing from the plugin: $assembly")
+        throw IOException("$what is missing from the plugin: $assembly")
       return assembly
     }
 
@@ -62,6 +67,18 @@ class InspectorService : Disposable {
       if (configured.isNotBlank())
         return configured.trim()
       bundledDotnet()?.let { return it.toString() }
+      dotnetOnPath()?.let { return it.toString() }
+      val name = if (SystemInfo.isWindows) "dotnet.exe" else "dotnet"
+      System.getenv("DOTNET_ROOT")?.let { root ->
+        val inRoot = Path.of(root, name)
+        if (Files.isRegularFile(inRoot))
+          return inRoot.toString()
+      }
+      return name
+    }
+
+    /** The dotnet on the PATH of the IDE, null when there is none. */
+    fun dotnetOnPath(): Path? {
       val name = if (SystemInfo.isWindows) "dotnet.exe" else "dotnet"
       for (folder in (System.getenv("PATH") ?: "").split(java.io.File.pathSeparatorChar)) {
         if (folder.isBlank())
@@ -72,14 +89,9 @@ class InspectorService : Disposable {
           continue
         }
         if (Files.isRegularFile(onPath) && Files.isExecutable(onPath))
-          return onPath.toString()
+          return onPath
       }
-      System.getenv("DOTNET_ROOT")?.let { root ->
-        val inRoot = Path.of(root, name)
-        if (Files.isRegularFile(inRoot))
-          return inRoot.toString()
-      }
-      return name
+      return null
     }
 
     /** Rider's own .NET runtime (the inspector runs on .NET 8 or later), null in other IDEs. */

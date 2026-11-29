@@ -74,17 +74,41 @@ val publishInspector = tasks.register<Exec>("publishInspector") {
     "-p:DebugType=none", "-p:DebugSymbols=false", "-m:1", "-nr:false", "-p:UseSharedCompilation=false")
 }
 
+// The MCP server for AI agents (lsmsgpack-mcp, the server the VS Code extension brings): agents start it, it reads from the debugger through McpService
+val mcpProject: File = repositoryRoot.resolve("LsMsgPackMcpServer/LsMsgPackMcpServer.csproj")
+val mcpOutput = layout.buildDirectory.dir("mcp")
+val publishMcp = tasks.register<Exec>("publishMcp") {
+  description = "Publishes LsMsgPackMcpServer (lsmsgpack-mcp) into build/mcp."
+  mustRunAfter(publishInspector) // one dotnet at a time: they build the same libraries
+  for (project in listOf("LsMsgPackMcpServer", "LsMsgPack.Inspector", "LsMsgPackDebug", "LsMsgPackCore", "LsMsgPack.Lz4", "ObjectDebugger")) {
+    inputs.files(fileTree(repositoryRoot.resolve(project)) {
+      include("**/*.cs", "**/*.csproj", "**/*.props", "**/*.resx", "**/*.json")
+      exclude("bin/**", "obj/**")
+    }).withPropertyName(project).withPathSensitivity(PathSensitivity.RELATIVE)
+  }
+  inputs.file(repositoryRoot.resolve("CommonAssemblyInfo.cs")).withPathSensitivity(PathSensitivity.RELATIVE)
+  outputs.dir(mcpOutput)
+  val output = mcpOutput.get().asFile
+  doFirst { output.deleteRecursively() }
+  commandLine("dotnet", "publish", mcpProject.path, "-c", "Release", "-o", output.path, "--nologo",
+    "-p:DebugType=none", "-p:DebugSymbols=false", "-m:1", "-nr:false", "-p:UseSharedCompilation=false")
+}
+
 tasks {
   prepareSandbox {
     from(publishInspector) {
       into(pluginName.map { "$it/inspector" })
     }
+    from(publishMcp) {
+      into(pluginName.map { "$it/mcp" })
+    }
   }
 
   test {
     useJUnit()
-    dependsOn(publishInspector)
+    dependsOn(publishInspector, publishMcp)
     systemProperty("lsmsgpack.inspector", inspectorOutput.get().file("LsMsgPackInspector.dll").asFile.path)
+    systemProperty("lsmsgpack.mcp", mcpOutput.get().file("LsMsgPackMcp.dll").asFile.path)
     systemProperty("lsmsgpack.samples", repositoryRoot.resolve("LsMsgPackVisualStudioPlugin/PluginTester").path)
     maxHeapSize = "1g"
   }
