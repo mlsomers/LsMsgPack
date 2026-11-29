@@ -183,5 +183,111 @@ namespace LsMsgPackUnitTests
         }
       }
     }
+
+    /// <summary>
+    /// Strings of up to 300 chars, ASCII and with one other char at every position (LsMsgPack checks and converts ASCII strings of up to 255 chars in blocks of 4, 8 and 16 bytes or chars, overlapping).
+    /// </summary>
+    private static IEnumerable<string> AsciiAndOtherStrings()
+    {
+      string[] others = { "\u0080", "é", "ÿ", "Ā", "߿", "€", "耀", "￿", "😀", "\uD83D" }; // the last one a lone surrogate
+      for (int length = 0; length <= 300; length++)
+      {
+        char[] chars = new char[length];
+        for (int t = 0; t < length; t++)
+          chars[t] = (char)(t % 2 == 0 ? 0x21 + t % 40 : 0x7F - t % 40); // up to DEL, the last ASCII char
+        string ascii = new string(chars);
+        yield return ascii;
+        for (int at = 0; at < length; at++)
+          for (int o = 0; o < (length <= 40 ? others.Length : 2); o++) // longer ones: a 2 byte char and one only the high byte of a char tells
+            yield return ascii.Substring(0, at) + others[length <= 40 ? o : 1 + 2 * o] + ascii.Substring(at + 1);
+      }
+    }
+
+    /// <summary>
+    /// Strings: the bytes LsMsgPack writes and the strings it reads, as LsMsgPackDebug (the encoder's bytes), alone and in an array (other positions in the buffer).
+    /// </summary>
+    [TestMethod]
+    public void Strings_AsLsMsgPackWritesAndReadsThem()
+    {
+      MsgPackSettings ls = new MsgPackSettings { UseIndexedSchema = false };
+      List<string> all = new List<string>();
+      foreach (string value in AsciiAndOtherStrings())
+      {
+        all.Add(value);
+        byte[] expected = MsgPackSerializer.Serialize(value, typeof(string), ls);
+        byte[] data = Plain.Serialize(value);
+        CollectionAssert.AreEqual(expected, data, $"\"{value}\" ({value.Length} chars)");
+        Assert.AreEqual(MsgPackSerializer.Deserialize(typeof(string), data, ls), Plain.Deserialize<string>(data), $"\"{value}\" ({value.Length} chars)");
+      }
+      string[] array = all.ToArray();
+      byte[] expectedArray = MsgPackSerializer.Serialize(array, typeof(string[]), ls);
+      CollectionAssert.AreEqual(expectedArray, Plain.Serialize(array));
+      CollectionAssert.AreEqual((string[])MsgPackSerializer.Deserialize(typeof(string[]), expectedArray, ls), Plain.Deserialize<string[]>(expectedArray)); // a lone surrogate reads as U+FFFD
+    }
+
+    /// <summary>
+    /// A string with ASCII chars before its first other char where the buffer grows: the ASCII chars are written ahead of the position before the space for the rest is ensured, and were lost
+    /// when that grew the buffer (read as NUL chars). On a new thread (a new buffer of the thread's state), the payload one byte longer per call, so each size of the buffer meets the string.
+    /// </summary>
+    [TestMethod]
+    public void StringsWithAsciiPrefix_WhereTheBufferGrows()
+    {
+      string[] targets = { "abcdefghé", new string('x', 40) + "€ tail", "abcdefghijklmnopqrstuvwxyz01234é" };
+      Exception failure = null;
+      System.Threading.Thread thread = new System.Threading.Thread(() =>
+      {
+        try
+        {
+          LsMsgPackSerializer serializer = new LsMsgPackSerializer(new LsMsgPackOptions { UseIndexedSchema = false, UseRegisteredContexts = false });
+          foreach (string target in targets)
+          {
+            for (int filler = 0; filler < 9000; filler++) // the buffer starts at 1 KB and doubles
+            {
+              string[] read = serializer.Deserialize<string[]>(serializer.Serialize(new[] { new string('a', filler), target }));
+              Assert.AreEqual(target, read[1], $"after {filler} chars");
+            }
+          }
+        }
+        catch (Exception e)
+        {
+          failure = e;
+        }
+      });
+      thread.Start();
+      thread.Join();
+      if (failure != null)
+        throw failure;
+    }
+
+    /// <summary>
+    /// Strs of up to 300 bytes with a byte that is not ASCII at every position (UTF-8 and bytes that are not UTF-8): read as LsMsgPackDebug reads them.
+    /// </summary>
+    [TestMethod]
+    public void Strs_WithOtherBytes_ReadAsLsMsgPackDebug()
+    {
+      MsgPackSettings ls = new MsgPackSettings { UseIndexedSchema = false };
+      foreach (byte other in new byte[] { 0x80, 0xC3, 0xE9, 0xFF })
+      {
+        for (int length = 1; length <= 300; length++)
+        {
+          for (int at = 0; at < length; at++)
+          {
+            byte[] data = new byte[length + 3];
+            data[0] = 0xDA; // str 16, also for the lengths a fixstr or str 8 has
+            data[1] = (byte)(length >> 8);
+            data[2] = (byte)length;
+            for (int t = 0; t < length; t++)
+              data[t + 3] = (byte)(0x20 + t % 0x5F);
+            data[at + 3] = other;
+            Assert.AreEqual(MsgPackSerializer.Deserialize(typeof(string), data, ls), Plain.Deserialize<string>(data), $"0x{other:X2} at {at} of {length}");
+            if (at + 1 < length)
+            {
+              data[at + 4] = 0xA9; // a complete sequence when other starts one
+              Assert.AreEqual(MsgPackSerializer.Deserialize(typeof(string), data, ls), Plain.Deserialize<string>(data), $"0x{other:X2} 0xA9 at {at} of {length}");
+            }
+          }
+        }
+      }
+    }
   }
 }

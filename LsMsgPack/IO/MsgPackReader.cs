@@ -6,6 +6,9 @@ using System.ComponentModel;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+#if NET8_0_OR_GREATER
+using System.Runtime.Intrinsics;
+#endif
 using System.Text;
 
 namespace LsMsgPack.IO
@@ -774,11 +777,131 @@ namespace LsMsgPack.IO
         return string.Empty;
       Encoding encoding = MsgPackOptions.StringEncoding;
 #if NET8_0_OR_GREATER
-      if (MsgPackWriter.IsUtf8(encoding) && Ascii.IsValid(new ReadOnlySpan<byte>(Buf, Pos, length))) // ASCII text: the same chars in Latin-1, which widens the bytes without validating them again (UTF8Encoding.GetString takes 30-40% longer)
-        return Encoding.Latin1.GetString(Buf, Pos, length);
+      if (MsgPackWriter.IsUtf8(encoding))
+      {
+        if (length <= MaxShortAscii && BitConverter.IsLittleEndian && Vector128.IsHardwareAccelerated)
+        {
+          string ascii = length > 32 ? LongerAscii(length) : ShortAscii(length);
+          if (ascii != null)
+            return ascii;
+        }
+        else if (Ascii.IsValid(new ReadOnlySpan<byte>(Buf, Pos, length))) // ASCII text: the same chars in Latin-1, which widens the bytes without validating them again (UTF8Encoding.GetString takes 30-40% longer)
+          return Encoding.Latin1.GetString(Buf, Pos, length);
+      }
 #endif
       return encoding.GetString(Buf, Pos, length);
     }
+
+#if NET8_0_OR_GREATER
+    /// <summary>
+    /// Up to this length (a str 8) ASCII strings are checked and widened here (<see cref="ShortAscii"/>, <see cref="LongerAscii"/>), longer ones by <c>Ascii.IsValid</c> and <c>Latin1.GetString</c>
+    /// (from about 256 bytes both take as long: the copy and the allocation).
+    /// </summary>
+    private const int MaxShortAscii = 255;
+
+    /// <summary>
+    /// <see cref="ShortAscii"/> for 33 to <see cref="MaxShortAscii"/> bytes: checked in blocks of 16 bytes, then widened in blocks of 16 bytes, the last one overlapping
+    /// (33-64 bytes 37 -> 24 ns, 65-128 bytes 43 -> 33 ns, 129-255 bytes 57 -> 51 ns).
+    /// </summary>
+    /// <returns>null when the bytes are not all ASCII (the caller decodes them)</returns>
+    private string LongerAscii(int length)
+    {
+      ref byte source = ref Buf[Pos];
+      Vector128<byte> any = Vector128<byte>.Zero;
+      int t = 0;
+      for (; t < length - 16; t += 16)
+        any |= Vector128.LoadUnsafe(ref source, (nuint)t);
+      Vector128<byte> last = Vector128.LoadUnsafe(ref source, (nuint)(length - 16));
+      if (((any | last) & Vector128.Create((byte)0x80)) != Vector128<byte>.Zero)
+        return null;
+      string value = new string('\0', length); // allocated, not filled: written below before anyone sees it
+      ref ushort chars = ref Unsafe.As<char, ushort>(ref MemoryMarshal.GetReference(value.AsSpan()));
+      for (t = 0; t < length - 16; t += 16)
+      {
+        (Vector128<ushort> low, Vector128<ushort> high) = Vector128.Widen(Vector128.LoadUnsafe(ref source, (nuint)t));
+        low.StoreUnsafe(ref chars, (nuint)t);
+        high.StoreUnsafe(ref chars, (nuint)(t + 8));
+      }
+      (Vector128<ushort> lastLow, Vector128<ushort> lastHigh) = Vector128.Widen(last);
+      lastLow.StoreUnsafe(ref chars, (nuint)(length - 16));
+      lastHigh.StoreUnsafe(ref chars, (nuint)(length - 8));
+      return value;
+    }
+
+    /// <summary>
+    /// A string of 1 to 32 ASCII bytes at the position (checked by the caller), widened in place into a new string: two overlapping blocks of 4 bytes, 8 bytes or 16 bytes, each checked
+    /// and widened at once (no calls but the allocation: 1-8 bytes 21 -> 12.5 ns, 9-16 bytes 23 -> 12.4 ns, 17-32 bytes 32-38 -> 15 ns against <c>Ascii.IsValid</c> and <c>Latin1.GetString</c>).
+    /// Little-endian only (<see cref="WidenAscii"/>).
+    /// </summary>
+    /// <returns>null when the bytes are not all ASCII (the caller decodes them)</returns>
+    private string ShortAscii(int length)
+    {
+      ref byte source = ref Buf[Pos];
+      string value;
+      if (length > 16)
+      {
+        Vector128<byte> first = Vector128.LoadUnsafe(ref source);
+        Vector128<byte> last = Vector128.LoadUnsafe(ref source, (nuint)(length - 16));
+        if (((first | last) & Vector128.Create((byte)0x80)) != Vector128<byte>.Zero)
+          return null;
+        value = new string('\0', length); // allocated, not filled: written below before anyone sees it
+        ref ushort chars = ref Unsafe.As<char, ushort>(ref MemoryMarshal.GetReference(value.AsSpan()));
+        (Vector128<ushort> first0, Vector128<ushort> first1) = Vector128.Widen(first);
+        (Vector128<ushort> last0, Vector128<ushort> last1) = Vector128.Widen(last);
+        first0.StoreUnsafe(ref chars);
+        first1.StoreUnsafe(ref chars, 8);
+        last0.StoreUnsafe(ref chars, (nuint)(length - 16));
+        last1.StoreUnsafe(ref chars, (nuint)(length - 8));
+      }
+      else if (length > 8)
+      {
+        Vector128<byte> both = Vector128.Create(Unsafe.ReadUnaligned<ulong>(ref source), Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref source, length - 8))).AsByte();
+        if ((both & Vector128.Create((byte)0x80)) != Vector128<byte>.Zero)
+          return null;
+        value = new string('\0', length);
+        ref ushort chars = ref Unsafe.As<char, ushort>(ref MemoryMarshal.GetReference(value.AsSpan()));
+        (Vector128<ushort> first, Vector128<ushort> last) = Vector128.Widen(both);
+        first.StoreUnsafe(ref chars);
+        last.StoreUnsafe(ref chars, (nuint)(length - 8));
+      }
+      else if (length >= 4)
+      {
+        uint first = Unsafe.ReadUnaligned<uint>(ref source);
+        uint last = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref source, length - 4));
+        if (((first | last) & 0x80808080u) != 0)
+          return null;
+        value = new string('\0', length);
+        ref byte chars = ref Unsafe.As<char, byte>(ref MemoryMarshal.GetReference(value.AsSpan()));
+        Unsafe.WriteUnaligned(ref chars, WidenAscii(first));
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref chars, 2 * (length - 4)), WidenAscii(last));
+      }
+      else
+      {
+        uint first = source;
+        uint middle = Unsafe.Add(ref source, length >> 1);
+        uint last = Unsafe.Add(ref source, length - 1);
+        if (((first | middle | last) & 0x80u) != 0)
+          return null;
+        value = new string('\0', length);
+        ref char chars = ref MemoryMarshal.GetReference(value.AsSpan());
+        chars = (char)first;
+        Unsafe.Add(ref chars, length >> 1) = (char)middle;
+        Unsafe.Add(ref chars, length - 1) = (char)last;
+      }
+      return value;
+    }
+
+    /// <summary>
+    /// 4 ASCII bytes to their 4 chars (16 bit each, little-endian).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong WidenAscii(uint bytes)
+    {
+      ulong chars = bytes;
+      chars = (chars | chars << 16) & 0x0000FFFF0000FFFFUL;
+      return (chars | chars << 8) & 0x00FF00FF00FF00FFUL;
+    }
+#endif
 
 #if NETSTANDARD2_1_OR_GREATER || NET5_0_OR_GREATER
     /// <summary>
