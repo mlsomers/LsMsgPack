@@ -150,20 +150,20 @@ Writing and reading an invocation with a chat message (about 150 bytes), and one
 
 | .NET 10, Release | Bytes | Write | Read |
 |---|---|---|---|
-| "lsmsgpack" | 156 | 321 ns | 521 ns |
-| "lsmsgpack-indexed" | 247 | 356 ns | 548 ns |
-| "lsmsgpack-indexed", names-only schema | 160 | 366 ns | 567 ns |
-| "messagepack" (LsMsgPack) | 145 | 368 ns | 533 ns |
-| Microsoft's MessagePack protocol | 145 | 470 ns | 950 ns |
-| Microsoft's JSON protocol | 222 | 782 ns | 2,190 ns |
-| 50 messages: "lsmsgpack" | 7,214 | 7.9 µs | 14.6 µs |
-| 50 messages: "lsmsgpack-indexed" | 4,126 | 6.8 µs | 14.1 µs |
-| 50 messages: "lsmsgpack-indexed", names-only schema | 4,033 | 6.8 µs | 13.3 µs |
-| 50 messages: "messagepack" (LsMsgPack) | 6,664 | 8.4 µs | 16.2 µs |
-| 50 messages: Microsoft's MessagePack protocol | 6,664 | 15.4 µs | 32.8 µs |
-| 50 messages: Microsoft's JSON protocol | 9,154 | 25.6 µs | 72.5 µs |
+| "lsmsgpack" | 156 | 323 ns | 486 ns |
+| "lsmsgpack-indexed" | 247 | 360 ns | 554 ns |
+| "lsmsgpack-indexed", names-only schema | 160 | 360 ns | 565 ns |
+| "messagepack" (LsMsgPack) | 145 | 371 ns | 533 ns |
+| Microsoft's MessagePack protocol | 145 | 458 ns | 882 ns |
+| Microsoft's JSON protocol | 222 | 763 ns | 2,101 ns |
+| 50 messages: "lsmsgpack" | 7,214 | 8.4 µs | 14.4 µs |
+| 50 messages: "lsmsgpack-indexed" | 4,126 | 7.0 µs | 13.5 µs |
+| 50 messages: "lsmsgpack-indexed", names-only schema | 4,033 | 7.0 µs | 13.0 µs |
+| 50 messages: "messagepack" (LsMsgPack) | 6,664 | 8.9 µs | 16.0 µs |
+| 50 messages: Microsoft's MessagePack protocol | 6,664 | 15.3 µs | 31.7 µs |
+| 50 messages: Microsoft's JSON protocol | 9,154 | 26.0 µs | 71.7 µs |
 
-Writing allocates nothing; the values are read in place from the received bytes. Measured by `ProtocolBenchmark` in `LsMsgPack.SignalRTests` (`TestCategory=Benchmark`), November 2026.
+Writing allocates nothing; the values are read in place from the received bytes. Measured by `ProtocolBenchmark` in `LsMsgPack.SignalRTests` (`TestCategory=Benchmark`, the median of three passes per run), November 2026: the medians of six runs on the machine of [the library comparison](Comparison.md#how-it-was-measured). Between the runs the single message's times varied by up to 20% (the reads of "lsmsgpack", and Microsoft's MessagePack protocol), the lists' by less than 10%.
 
 | Node 22 | Bytes | Write | Read |
 |---|---|---|---|
