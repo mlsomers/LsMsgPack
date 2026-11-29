@@ -1,5 +1,6 @@
 package lsmsgpack.explorer
 
+import com.intellij.openapi.util.IconLoader
 import com.intellij.ui.JBColor
 import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
@@ -33,6 +34,16 @@ object Palette {
 
   /** Items of the indexed schema (the VS Code explorer's namespace color) */
   val Schema = JBColor(0x4f76ac, 0x6f9fd8)
+}
+
+/**
+ * The explorer's icon (the Explore icon of the other explorers: an item tree under a magnifier), light and dark (the _dark.svg files).
+ * META-INF/pluginIcon.svg is the same drawing at 40x40 for the plugin list.
+ */
+object ExplorerIcons {
+  @JvmField val Explorer: Icon = IconLoader.getIcon("/icons/explorer.svg", ExplorerIcons::class.java)
+  @JvmField val ToolWindow: Icon = IconLoader.getIcon("/icons/toolWindow.svg", ExplorerIcons::class.java)
+  @JvmField val Plugin: Icon = IconLoader.getIcon("/META-INF/pluginIcon.svg", ExplorerIcons::class.java)
 }
 
 /**

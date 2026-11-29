@@ -1,6 +1,5 @@
 package lsmsgpack.explorer
 
-import com.intellij.icons.AllIcons
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -134,7 +133,7 @@ object MsgPackFileType : FileType {
   override fun getName(): String = "MsgPack"
   override fun getDescription(): String = "MsgPack data"
   override fun getDefaultExtension(): String = "msgpack"
-  override fun getIcon(): Icon = AllIcons.FileTypes.BinaryData
+  override fun getIcon(): Icon = ExplorerIcons.Explorer
   override fun isBinary(): Boolean = true
   override fun isReadOnly(): Boolean = false
   override fun getCharset(file: VirtualFile, content: ByteArray): String? = null

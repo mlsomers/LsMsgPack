@@ -1,16 +1,54 @@
 package lsmsgpack.explorer
 
 import com.intellij.ui.ColoredTreeCellRenderer
+import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.treeStructure.Tree
+import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.tree.TreeUtil
+import java.awt.Dimension
 import java.awt.Font
+import java.awt.LayoutManager
+import java.awt.Rectangle
+import javax.swing.JComponent
+import javax.swing.JPanel
+import javax.swing.JScrollPane
 import javax.swing.JTree
+import javax.swing.ScrollPaneConstants
+import javax.swing.Scrollable
+import javax.swing.SwingConstants
 import javax.swing.ToolTipManager
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreePath
 import javax.swing.tree.TreeSelectionModel
+
+/**
+ * Rows more compact than the IDE's (its trees, tables and lists have rows of 20-24 pixels): the UI font's height and 2 pixels, at least the badges' height and 2.
+ * Set again when the font changes (another theme, zoom).
+ */
+fun compactRows(component: JComponent, apply: (Int) -> Unit) {
+  fun update() = apply(maxOf(component.getFontMetrics(component.font).height + JBUI.scale(2), JBUI.scale(16)))
+  update()
+  component.addPropertyChangeListener("font") { update() }
+}
+
+/** A panel of text that wraps at the width of its scroll pane (a JPanel in a JScrollPane keeps the widest size it ever had: a horizontal scrollbar that stays). */
+class WrappingPanel(layout: LayoutManager) : JPanel(layout), Scrollable {
+  override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
+  override fun getScrollableUnitIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int = JBUI.scale(16)
+  override fun getScrollableBlockIncrement(visibleRect: Rectangle, orientation: Int, direction: Int): Int =
+    if (orientation == SwingConstants.VERTICAL) visibleRect.height else visibleRect.width
+  override fun getScrollableTracksViewportWidth(): Boolean = true
+  override fun getScrollableTracksViewportHeight(): Boolean = false
+}
+
+/** A scroll pane without a horizontal scrollbar (the text in it wraps). */
+fun verticalScrollPane(content: JComponent): JScrollPane {
+  val pane = ScrollPaneFactory.createScrollPane(content, true)
+  pane.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+  return pane
+}
 
 /** The row at the end of a tree when the display limit was reached. */
 class LimitRow(val text: String)
@@ -34,7 +72,7 @@ class ModelTree<T : Any>(private val id: (T) -> Int, private val parent: (T) -> 
     tree.cellRenderer = Renderer()
     // Rows of one height: JTree then lays out large trees without measuring every row
     tree.isLargeModel = true
-    tree.rowHeight = maxOf(tree.rowHeight, com.intellij.util.ui.JBUI.scale(20))
+    compactRows(tree) { tree.rowHeight = it }
     ToolTipManager.sharedInstance().registerComponent(tree)
     tree.addTreeSelectionListener {
       if (silent)

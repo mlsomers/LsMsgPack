@@ -66,6 +66,7 @@ class PropertyGrid {
     table.setShowGrid(false)
     table.tableHeader.reorderingAllowed = false
     table.setDefaultRenderer(Any::class.java, Renderer())
+    compactRows(table) { table.rowHeight = it }
     table.columnModel.getColumn(0).preferredWidth = JBUI.scale(160)
     table.columnModel.getColumn(1).preferredWidth = JBUI.scale(320)
     table.selectionModel.addListSelectionListener {
@@ -101,14 +102,14 @@ class PropertyGrid {
       }
     })
 
-    val details = JPanel(BorderLayout(0, JBUI.scale(2)))
+    val details = WrappingPanel(BorderLayout(0, JBUI.scale(2)))
     details.border = JBUI.Borders.empty(4, 6)
     details.background = UIUtil.getPanelBackground()
     details.add(name, BorderLayout.NORTH)
     details.add(description, BorderLayout.CENTER)
     val splitter = OnePixelSplitter(true, 0.8f)
     splitter.firstComponent = ScrollPaneFactory.createScrollPane(table, true)
-    splitter.secondComponent = ScrollPaneFactory.createScrollPane(details, true)
+    splitter.secondComponent = verticalScrollPane(details)
     splitter.setHonorComponentsMinimumSize(false)
     splitter.dividerPositionStrategy = Splitter.DividerPositionStrategy.KEEP_SECOND_SIZE
     component = splitter

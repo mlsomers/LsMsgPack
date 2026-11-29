@@ -3,7 +3,7 @@
 The MsgPack Explorer in Rider (and the other JetBrains IDEs): read the bytes of a variable of the program you are debugging, open `.msgpack` or `.mpk` files, any other file with **Open in MsgPack Explorer**, bytes from the clipboard or selected text (hex, base64, delimited values), and see:
 
 - the item tree with each value, its type and role (key/value),
-- the hex view with the type bytes in red, the length bytes in blue and the selected item's bytes marked (click a byte to select its item),
+- the hex view with the type bytes in red, the length bytes in blue and the selected item's bytes marked (click a byte to select its item); it fits its width: more groups of 8 bytes per row when wide, only the bytes in hex (without the offset and text) when narrow,
 - the properties of the selected item,
 - the issues of the encoding (and the bytes another encoding would have saved),
 - the objects the data was written from: with the indexed schema or type ids of [LsMsgPack](https://github.com/mlsomers/LsMsgPack), or maps with names as keys,
@@ -18,7 +18,13 @@ It is the explorer of the [VS Code extension](https://github.com/mlsomers/LsMsgP
 - **Tools | MsgPack Explorer**: **Open File...** and **Explore Bytes from Clipboard** (a copied file or path, or text holding bytes).
 - Select text holding bytes in an editor (a hex dump in a log, a base64 string in a test), right-click: **Explore Selected Text as MsgPack**.
 
-The toolbar has the display limit (more items take longer), the endianness, the objects pane, and in its settings menu **Keep Processing after Errors** (a best-effort view after an error), **LsMsgPack Extensions** (off: plain MsgPack, for data of other writers that use extension types 1, 5 and 6 differently) and **Match Case** for the search. Data from the debugger, the clipboard and selections opens in the **MsgPack Explorer** tool window (dock it at a side or the bottom, or let it float), files in an editor tab; the toolbar moves them between the two. Search with Enter/Shift+Enter or F3/Shift+F3, Ctrl+F goes to the search box.
+The toolbar has three menus and the search:
+
+- **File**: **Open File...**, **Explore Bytes from Clipboard**, **Save As...**, **Copy as Hex**, **Copy as Base64**, **Read Again**, and **Show in Tool Window** or **Open in Editor**.
+- **View**: the **Objects** pane, the display **Limit** (more items take longer), the **Endianness**, **Keep Processing after Errors** (a best-effort view after an error), **LsMsgPack Extensions** (off: plain MsgPack, for data of other writers that use extension types 1, 5 and 6 differently) and **Settings...**.
+- **Help**: **Documentation** and **About MsgPack Explorer**.
+
+Search with Enter/Shift+Enter or F3/Shift+F3 (**Match Case** is the toggle beside the search box); Ctrl+F goes to the search box. Data from the debugger, the clipboard and selections opens in the **MsgPack Explorer** tool window (dock it at a side or the bottom, or let it float: the toolbar wraps when it is narrow), files in an editor tab; **File** moves them between the two.
 
 Files are read by the backend itself (a file larger than memory works: values over 16 MiB keep only their ends, and the hex view shows at most 256 MiB of a file).
 

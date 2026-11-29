@@ -1,13 +1,14 @@
 package lsmsgpack.explorer
 
 /**
- * Places the rows of the hex view: 16 bytes per row, one row for each part of the data that is not kept (the middle of a value too large for practical debugging, the rest of a file beyond 256 MiB).
+ * Places the rows of the hex view: [perRow] bytes per row (16 as in the other explorers, or what fits the width), one row for each part of the data that is not kept (the middle of a value too large for practical debugging, the rest of a file beyond 256 MiB).
  * A port of the VS Code explorer's hexLayout.js (and the cross-platform explorer's HexLayout.cs). "Offset" is a position in the data, "index" one in the bytes that were kept.
  *
  * @param count The bytes that were kept
  * @param skipped What was left out, in the order of the data without overlaps
+ * @param perRow The bytes of a row
  */
-class HexLayout(val count: Int, skipped: List<SkippedRange>) {
+class HexLayout(val count: Int, skipped: List<SkippedRange>, val perRow: Int = 16) {
   private val skipped: Array<SkippedRange> = skipped.toTypedArray()
   private val indexes = IntArray(this.skipped.size) // per skipped part: the index of the byte after it
   private val skipRows = IntArray(this.skipped.size) // per skipped part: its row
@@ -21,7 +22,7 @@ class HexLayout(val count: Int, skipped: List<SkippedRange>) {
     var previous = 0
     for (t in this.skipped.indices) {
       val index = (this.skipped[t].offset - left).toInt()
-      row += (index - previous + 15) / 16
+      row += (index - previous + perRow - 1) / perRow
       indexes[t] = index
       skipRows[t] = row
       row++
@@ -29,7 +30,7 @@ class HexLayout(val count: Int, skipped: List<SkippedRange>) {
       left += this.skipped[t].length
       passed[t] = left
     }
-    rows = row + (count - previous + 15) / 16
+    rows = row + (count - previous + perRow - 1) / perRow
   }
 
   /** What a row shows: a skipped part ([skip] its number), or [count] bytes from the index [start]. */
@@ -63,9 +64,9 @@ class HexLayout(val count: Int, skipped: List<SkippedRange>) {
     if (part >= 0 && skipRows[part] == row)
       return Row(part, 0, 0)
     val first = if (part < 0) 0 else indexes[part]
-    val start = first + 16 * (row - (if (part < 0) 0 else skipRows[part] + 1))
+    val start = first + perRow * (row - (if (part < 0) 0 else skipRows[part] + 1))
     val end = if (part + 1 < indexes.size) indexes[part + 1] else count
-    return Row(-1, start, minOf(16, end - start))
+    return Row(-1, start, minOf(perRow, end - start))
   }
 
   /** The row of a byte that was kept, the last row when there is no such byte. */
@@ -74,7 +75,7 @@ class HexLayout(val count: Int, skipped: List<SkippedRange>) {
       return maxOf(0, rows - 1)
     val part = lastAtOrBefore(indexes, index)
     val first = if (part < 0) 0 else indexes[part]
-    return (if (part < 0) 0 else skipRows[part] + 1) + (index - first) / 16
+    return (if (part < 0) 0 else skipRows[part] + 1) + (index - first) / perRow
   }
 
   /** The row of a skipped part. */

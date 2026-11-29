@@ -69,7 +69,7 @@ val publishInspector = tasks.register<Exec>("publishInspector") {
   outputs.dir(inspectorOutput)
   val output = inspectorOutput.get().asFile
   doFirst { output.deleteRecursively() } // no files of an earlier build
-  // One node, no build servers left running (7 GB of RAM on the development machine)
+  // One node, no build servers left running (16 GB of RAM on the development machine, shared with the IDEs)
   commandLine("dotnet", "publish", inspectorProject.path, "-c", "Release", "-o", output.path, "--nologo",
     "-p:DebugType=none", "-p:DebugSymbols=false", "-m:1", "-nr:false", "-p:UseSharedCompilation=false")
 }

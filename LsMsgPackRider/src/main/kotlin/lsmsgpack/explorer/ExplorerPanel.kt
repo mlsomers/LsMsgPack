@@ -3,22 +3,28 @@ package lsmsgpack.explorer
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonShortcuts
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.IdeActions
+import com.intellij.openapi.actionSystem.Presentation
 import com.intellij.openapi.actionSystem.Separator
+import com.intellij.openapi.actionSystem.ex.ActionUtil
+import com.intellij.openapi.actionSystem.ex.CustomComponentAction
+import com.intellij.openapi.actionSystem.toolbarLayout.ToolbarLayoutStrategy
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileChooser.FileChooserFactory
 import com.intellij.openapi.fileChooser.FileSaverDescriptor
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.options.ShowSettingsUtil
+import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.DumbAwareToggleAction
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
@@ -34,7 +40,6 @@ import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBTextArea
-import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import java.awt.BorderLayout
@@ -93,9 +98,7 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
   private val status = JBLabel()
 
   // The toolbar
-  private val limitBox = ComboBox<String>()
-  private val limits = ArrayList(listOf(500L, 1000L, 10000L, 100000L, 0L))
-  private val endianBox = ComboBox(EndianTexts.toTypedArray())
+  private val toolbarActions = DefaultActionGroup()
   private val searchField = SearchTextField(false)
   private val searchCount = JBLabel()
 
@@ -115,6 +118,7 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
     hex.byteClicked = ::onByteClicked
 
     issues.selectionMode = ListSelectionModel.SINGLE_SELECTION
+    compactRows(issues) { issues.fixedCellHeight = it }
     issues.cellRenderer = object : ColoredListCellRenderer<IssueModel>() {
       override fun customizeCellRenderer(list: JList<out IssueModel>, value: IssueModel?, index: Int, selected: Boolean, hasFocus: Boolean) {
         if (value == null)
@@ -139,15 +143,15 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
     issueMessage.lineWrap = true
     issueMessage.wrapStyleWord = true
     issueMessage.isOpaque = false
-    val issueDetails = JPanel(BorderLayout(0, JBUI.scale(2)))
+    val issueDetails = WrappingPanel(BorderLayout(0, JBUI.scale(2)))
     issueDetails.border = JBUI.Borders.empty(4, 6)
     issueDetails.add(issueTitle, BorderLayout.NORTH)
     issueDetails.add(issueMessage, BorderLayout.CENTER)
 
     // The issues with the whole message of the selected one beside them, below the tree; the properties above the hex view (as the other explorers)
-    val issuesPane = split(false, 0.6f, ScrollPaneFactory.createScrollPane(issues, true), ScrollPaneFactory.createScrollPane(issueDetails, true))
+    val issuesPane = split(false, 0.6f, ScrollPaneFactory.createScrollPane(issues, true), verticalScrollPane(issueDetails))
     val left = split(true, 0.75f, ScrollPaneFactory.createScrollPane(tree.tree, true), captioned("Issues", issuesPane))
-    val right = split(true, 0.5f, props.component, ScrollPaneFactory.createScrollPane(hex, true))
+    val right = split(true, 0.5f, props.component, verticalScrollPane(hex))
     val main = split(false, 0.5f, left, right)
     objectsPane = captioned("Objects", split(false, 0.5f, ScrollPaneFactory.createScrollPane(objectTree.tree, true), objectProps.component))
     body.firstComponent = main
@@ -167,10 +171,7 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
 
     registerShortcuts()
     // The settings of the toolbar are shared: another explorer (or Settings | Tools) changed them
-    ApplicationManager.getApplication().messageBus.connect(this).subscribe(ExplorerSettings.Changed, ExplorerSettings.Listener {
-      updateToolbar()
-      load(true)
-    })
+    ApplicationManager.getApplication().messageBus.connect(this).subscribe(ExplorerSettings.Changed, ExplorerSettings.Listener { load(true) })
     // The file changed (on disk, or written by the IDE): read it again
     if (path != null) {
       project.messageBus.connect(this).subscribe(VirtualFileManager.VFS_CHANGES, object : BulkFileListener {
@@ -193,7 +194,9 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
   internal val selectedObject: Int get() = objectTree.selectedId
   internal val searchCountText: String get() = searchCount.text
   internal val hexSelection: Pair<Long, Long> get() = hex.selection
+  internal val hexView: HexView get() = hex
   internal val objectsVisible: Boolean get() = objectsShown
+  internal val toolbar: ActionGroup get() = toolbarActions
   internal fun selectItem(id: Int) = tree.select(id)
   internal fun selectObject(id: Int) = objectTree.select(id)
   internal fun clickByte(offset: Long) = onByteClicked(offset)
@@ -278,8 +281,8 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
     source = next
     model = result
     val kept = result.length - result.skipped.sumOf { it.length }
-    hex.setData(source, HexLayout(kept.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(), result.skipped), result.length, RoleMap(result.items))
-    tree.setNodes(result.items, if (result.truncated) "Limit of ${result.displayLimit} displayed items reached (see Limit in the toolbar)..." else null)
+    hex.setData(source, kept.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(), result.skipped, result.length, RoleMap(result.items))
+    tree.setNodes(result.items, if (result.truncated) "Limit of ${result.displayLimit} displayed items reached (see View | Limit)..." else null)
     val issueModel = DefaultListModel<IssueModel>()
     issueModel.addAll(result.issues)
     issues.model = issueModel
@@ -291,7 +294,7 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
     status.text = summary()
     if (result.error != null) {
       status.foreground = Palette.Error
-      status.text = "The data could not be read: ${result.error} (Keep Processing after Errors in the settings menu shows what can be read)   ${file.presentableName}"
+      status.text = "The data could not be read: ${result.error} (View | Keep Processing after Errors shows what can be read)   ${file.presentableName}"
     }
     val select = if (before != null) findItem(before) else -1
     if (select >= 0)
@@ -306,7 +309,7 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
     issues.model = DefaultListModel()
     showObjects(null)
     props.showMessage(null)
-    hex.setData(ArrayByteSource(ByteArray(0)), HexLayout(0, emptyList()), 0, RoleMap(emptyList()))
+    hex.setData(ArrayByteSource(ByteArray(0)), 0, emptyList(), 0, RoleMap(emptyList()))
     status.foreground = Palette.Error
     status.text = e.message ?: e.toString()
     status.toolTipText = htmlTip(e.message)
@@ -394,7 +397,7 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
       body.secondComponent = null
       return
     }
-    objectTree.setNodes(objects.nodes, if (objects.truncated) "More objects are not shown (see Limit in the toolbar)..." else null)
+    objectTree.setNodes(objects.nodes, if (objects.truncated) "More objects are not shown (see View | Limit)..." else null)
     objectProps.show(null)
     body.secondComponent = objectsPane
   }
@@ -508,16 +511,18 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
 
   // ---------------------------------------------------------------- Toolbar
 
+  /**
+   * File, View and Help menus and the search in one toolbar, which wraps to a second row when the explorer is narrow (the tool window docked at a side).
+   */
   private fun createToolbar(): JComponent {
-    val file = DefaultActionGroup()
+    val file = menu("File")
     file.add(action("Open File...", "Opens a file in the MsgPack Explorer", AllIcons.Actions.MenuOpen) { Explorer.chooseFile(project) })
     file.add(action("Explore Bytes from Clipboard", "Shows the bytes on the clipboard (hex, base64, delimited values, a copied file)", AllIcons.Actions.MenuPaste) { Explorer.fromClipboard(project) })
+    file.add(Separator.getInstance())
     file.add(action("Save As...", "Saves the data to a file", AllIcons.Actions.MenuSaveall) { saveAs() })
-    val copy = DefaultActionGroup("Copy", true)
-    copy.templatePresentation.icon = AllIcons.Actions.Copy
-    copy.add(action("Copy as Hex", "Copies all the bytes as hex (pairs separated by spaces)", null) { copyData(false) })
-    copy.add(action("Copy as Base64", "Copies all the bytes as base64", null) { copyData(true) })
-    file.add(copy)
+    file.add(action("Copy as Hex", "Copies all the bytes as hex (pairs separated by spaces)", AllIcons.Actions.Copy) { copyData(false) })
+    file.add(action("Copy as Base64", "Copies all the bytes as base64", null) { copyData(true) })
+    file.add(Separator.getInstance())
     file.add(action("Read Again", "Reads the data again", AllIcons.Actions.Refresh) { load(true) })
     if (inToolWindow)
       file.add(action("Open in Editor", "Opens the data in an editor tab", AllIcons.Actions.MoveToWindow) { Explorer.open(project, this.file) })
@@ -525,8 +530,9 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
       file.add(action("Show in Tool Window", "Shows the data in the MsgPack Explorer tool window (it docks at a side or the bottom)", AllIcons.Actions.MoveToBottomLeft) {
         ExplorerToolWindow.show(project, this.file.presentableName, this.file)
       })
-    file.add(Separator.getInstance())
-    file.add(object : DumbAwareToggleAction("Objects", "Shows or hides the objects of this data", AllIcons.Nodes.Class) {
+
+    val view = menu("View")
+    view.add(object : DumbAwareToggleAction("Objects", "Shows or hides the objects of this data", AllIcons.Nodes.Class) {
       override fun isSelected(e: AnActionEvent): Boolean = objectsShown
       override fun setSelected(e: AnActionEvent, state: Boolean) {
         objectsMode = if (state) "show" else "hide"
@@ -534,47 +540,28 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
       }
       override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
     })
-    val options = DefaultActionGroup("Settings", true)
-    options.templatePresentation.icon = AllIcons.General.GearPlain
-    options.add(settingToggle("Keep Processing after Errors",
+    view.add(LimitGroup())
+    val endian = DefaultActionGroup("Endianness", true)
+    endian.templatePresentation.description = EndianTip
+    for (i in EndianValues.indices)
+      endian.add(choice(EndianTexts[i], EndianTip, { (it.endian ?: ExplorerSettings.DefaultEndian) == EndianValues[i] }, { it.endian = EndianValues[i] }))
+    view.add(endian)
+    view.add(Separator.getInstance())
+    view.add(settingToggle("Keep Processing after Errors",
       "A \"best effort\" view of the contents after an error. The items after an error are not reliable (shown in gray italics).",
       { it.continueOnError }, { o, v -> o.continueOnError = v }))
-    options.add(settingToggle("LsMsgPack Extensions",
+    view.add(settingToggle("LsMsgPack Extensions",
       "Read extension type 1 as a decimal, 5 as a reference, 6 as a DateTime and the streams LsMsgPack writes. Off: plain MsgPack, for data of other writers that use these extension types for something else.",
       { it.lsMsgPackExtensions }, { o, v -> o.lsMsgPackExtensions = v }))
-    options.add(settingToggle("Match Case", "The search tells upper and lower case apart", { it.matchCase }, { o, v -> o.matchCase = v }, reload = false))
-    options.add(Separator.getInstance())
-    options.add(action("Settings...", "The .NET runtime and when the objects are shown", null) {
+    view.add(Separator.getInstance())
+    view.add(action("Settings...", "The .NET runtime and when the objects are shown", AllIcons.General.Settings) {
       ShowSettingsUtil.getInstance().showSettingsDialog(project, ExplorerConfigurable::class.java)
     })
-    options.add(action("Documentation", "The explorer's documentation on GitHub", AllIcons.Actions.Help) { BrowserUtil.browse(DocumentationUrl) })
-    file.add(options)
 
-    val toolbar = ActionManager.getInstance().createActionToolbar("LsMsgPack.Explorer", file, true)
-    toolbar.targetComponent = this
-
-    // A limit of an older version or edited by hand is kept as a choice
-    if (!limits.contains(settings.state.displayLimit))
-      limits.add(limits.size - 1, settings.state.displayLimit)
-    for (limit in limits)
-      limitBox.addItem(if (limit <= 0) "All (no limit)" else limit.toString())
-    limitBox.toolTipText = LimitTip
-    endianBox.toolTipText = EndianTip
-    updateToolbar()
-    limitBox.addActionListener {
-      val index = limitBox.selectedIndex
-      if (index < 0 || limits[index] == settings.state.displayLimit)
-        return@addActionListener
-      settings.state.displayLimit = limits[index]
-      settings.changed()
-    }
-    endianBox.addActionListener {
-      val index = endianBox.selectedIndex
-      if (index < 0 || EndianValues[index] == (settings.state.endian ?: ExplorerSettings.DefaultEndian))
-        return@addActionListener
-      settings.state.endian = EndianValues[index]
-      settings.changed()
-    }
+    val help = menu("Help")
+    help.add(action("Documentation", "The explorer's documentation on GitHub", AllIcons.Actions.Help) { BrowserUtil.browse(AboutDialog.DocumentationUrl) })
+    help.add(Separator.getInstance())
+    help.add(action("About MsgPack Explorer", "Versions, license and links", ExplorerIcons.Explorer) { AboutDialog(project).show() })
 
     searchField.textEditor.toolTipText = "Search the items' text (Enter: next, Shift+Enter: previous, Escape: clear)"
     searchField.textEditor.addKeyListener(object : KeyAdapter() {
@@ -592,34 +579,51 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
         }
       }
     })
-    val searchActions = DefaultActionGroup()
-    searchActions.add(action("Previous Match", "Shift+Enter, Shift+F3", AllIcons.Actions.PreviousOccurence) { searchStep(false) })
-    searchActions.add(action("Next Match", "Enter, F3", AllIcons.Actions.NextOccurence) { searchStep(true) })
-    val searchToolbar = ActionManager.getInstance().createActionToolbar("LsMsgPack.Explorer.Search", searchActions, true)
-    searchToolbar.targetComponent = this
 
-    val panel = JPanel(HorizontalLayout(JBUI.scale(6)))
-    panel.border = JBUI.Borders.customLineBottom(com.intellij.ui.JBColor.border())
-    panel.add(toolbar.component)
-    panel.add(label("Limit:", LimitTip))
-    panel.add(limitBox)
-    panel.add(label("Endianness:", EndianTip))
-    panel.add(endianBox)
-    panel.add(searchField)
-    panel.add(searchToolbar.component)
-    panel.add(searchCount)
-    return panel
+    val actions = toolbarActions
+    actions.add(file)
+    actions.add(view)
+    actions.add(help)
+    actions.add(Separator.getInstance())
+    actions.add(component(searchField))
+    actions.add(action("Previous Match", "Shift+Enter, Shift+F3", AllIcons.Actions.PreviousOccurence) { searchStep(false) })
+    actions.add(action("Next Match", "Enter, F3", AllIcons.Actions.NextOccurence) { searchStep(true) })
+    actions.add(object : DumbAwareToggleAction("Match Case", "The search tells upper and lower case apart", AllIcons.Actions.MatchCase) {
+      override fun isSelected(e: AnActionEvent): Boolean = settings.state.matchCase
+      override fun setSelected(e: AnActionEvent, state: Boolean) {
+        settings.state.matchCase = state
+        resetSearch()
+      }
+      override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+    })
+    actions.add(component(searchCount))
+    val toolbar = ActionManager.getInstance().createActionToolbar("LsMsgPack.Explorer", actions, true)
+    toolbar.targetComponent = this
+    toolbar.layoutStrategy = ToolbarLayoutStrategy.WRAP_STRATEGY
+    toolbar.component.border = JBUI.Borders.customLineBottom(com.intellij.ui.JBColor.border())
+    return toolbar.component
   }
 
-  /** The toolbar's choices as the settings are. */
-  private fun updateToolbar() {
-    val limit = settings.state.displayLimit
-    if (!limits.contains(limit)) {
-      limits.add(limits.size - 1, limit)
-      limitBox.insertItemAt(limit.toString(), limits.size - 2)
+  /** The display limit's choices; one of an older version or edited by hand is one too (between the others). */
+  private inner class LimitGroup : ActionGroup("Limit", LimitTip, null), DumbAware {
+    private val choices = HashMap<Long, AnAction>()
+
+    init {
+      isPopup = true
     }
-    limitBox.selectedIndex = limits.indexOf(limit)
-    endianBox.selectedIndex = EndianValues.indexOf(settings.state.endian ?: ExplorerSettings.DefaultEndian).coerceAtLeast(0)
+
+    override fun getChildren(e: AnActionEvent?): Array<AnAction> {
+      val current = settings.state.displayLimit
+      val limits = if (current <= 0 || Limits.contains(current)) Limits else (Limits.filter { it > 0 } + current).sorted() + 0L
+      return Array(limits.size) { i ->
+        val limit = limits[i]
+        choices.getOrPut(limit) {
+          choice(if (limit <= 0) "All (no limit)" else limit.toString(), LimitTip, { it.displayLimit == limit }, { it.displayLimit = limit })
+        }
+      }
+    }
+
+    override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
   }
 
   private fun registerShortcuts() {
@@ -633,15 +637,25 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
       .registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_FIND_PREVIOUS).shortcutSet, this, this)
   }
 
-  private fun settingToggle(text: String, description: String, get: (ExplorerSettings.Options) -> Boolean, set: (ExplorerSettings.Options, Boolean) -> Unit, reload: Boolean = true) =
+  private fun settingToggle(text: String, description: String, get: (ExplorerSettings.Options) -> Boolean, set: (ExplorerSettings.Options, Boolean) -> Unit) =
     object : DumbAwareToggleAction(text, description, null) {
       override fun isSelected(e: AnActionEvent): Boolean = get(settings.state)
       override fun setSelected(e: AnActionEvent, state: Boolean) {
         set(settings.state, state)
-        if (reload)
-          settings.changed()
-        else
-          resetSearch()
+        settings.changed()
+      }
+      override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+    }
+
+  /** One of a setting's values (a radio item of a submenu): choosing it reads the data of all explorers again. */
+  private fun choice(text: String, description: String, isChosen: (ExplorerSettings.Options) -> Boolean, choose: (ExplorerSettings.Options) -> Unit) =
+    object : DumbAwareToggleAction(text, description, null) {
+      override fun isSelected(e: AnActionEvent): Boolean = isChosen(settings.state)
+      override fun setSelected(e: AnActionEvent, state: Boolean) {
+        if (isChosen(settings.state))
+          return
+        choose(settings.state)
+        settings.changed()
       }
       override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
     }
@@ -695,11 +709,11 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
 
   private companion object {
     val Documents = AtomicInteger()
+    val Limits = listOf(500L, 1000L, 10000L, 100000L, 0L)
     val EndianValues = listOf("SwapIfCurrentSystemIsLittleEndian", "NeverSwap", "AlwaysSwap")
     val EndianTexts = listOf("Reorder if system is little endian (default)", "Never reorder", "Always reorder")
     const val LimitTip = "More items take longer to process and it may seem like the IDE freezes for a while"
     const val EndianTip = "Override specification (for debugging purposes). MsgPack is big-endian: on little-endian systems the bytes of numbers are reordered."
-    const val DocumentationUrl = "https://github.com/mlsomers/LsMsgPack/blob/master/LsMsgPackRider/README.md"
     const val MaxCopyBytes = 64L * 1024 * 1024
 
     fun split(vertical: Boolean, proportion: Float, first: JComponent, second: JComponent): OnePixelSplitter {
@@ -722,7 +736,18 @@ class ExplorerPanel(private val project: Project, private val file: VirtualFile,
       return panel
     }
 
-    fun label(text: String, tip: String): JBLabel = JBLabel(text).apply { toolTipText = tip }
+    /** A menu of the toolbar: its name shown, the arrow of a dropdown beside it. */
+    fun menu(text: String): DefaultActionGroup {
+      val group = DefaultActionGroup(text, true)
+      group.templatePresentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, true)
+      return group
+    }
+
+    /** A component in the toolbar (the search field, the count of matches). */
+    fun component(component: JComponent): AnAction = object : DumbAwareAction(), CustomComponentAction {
+      override fun createCustomComponent(presentation: Presentation, place: String): JComponent = component
+      override fun actionPerformed(e: AnActionEvent) {}
+    }
 
     fun action(text: String, description: String?, icon: javax.swing.Icon?, run: () -> Unit): DumbAwareAction =
       object : DumbAwareAction(text, description, icon) {

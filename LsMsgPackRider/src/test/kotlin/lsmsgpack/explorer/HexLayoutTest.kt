@@ -117,4 +117,30 @@ class HexLayoutTest {
     assertEquals(RoleMap.Type, stream.roleAt(4))
     assertEquals(RoleMap.Type, stream.roleAt(5))
   }
+
+  @Test
+  fun rowsOfAnotherWidth() {
+    // 32 bytes per row: the row of dots, the bytes after it start a new row
+    val layout = HexLayout(100, skipped(40L to 1000L), 32)
+    assertEquals(2 + 1 + 2, layout.rows)
+    assertEquals(HexLayout.Row(-1, 32, 8), layout.row(1))
+    assertEquals(HexLayout.Row(0, 0, 0), layout.row(2))
+    assertEquals(HexLayout.Row(-1, 72, 28), layout.row(4))
+    assertEquals(4, layout.rowOf(72))
+    assertEquals(1072L, layout.toOffset(72))
+  }
+
+  @Test
+  fun bytesPerRowForTheWidth() {
+    // 4 digits of the offset: 8 bytes with the offset and the text take 39 characters, 16 take 72, 32 take 138; 8 bytes in hex alone 23
+    assertEquals(16 to true, HexView.fit(72, 4))
+    assertEquals(8 to true, HexView.fit(71, 4))
+    assertEquals(32 to true, HexView.fit(138, 4))
+    assertEquals(8 to true, HexView.fit(39, 4))
+    assertEquals("narrower: only the bytes", 8 to false, HexView.fit(38, 4))
+    assertEquals(4 to false, HexView.fit(22, 4))
+    assertEquals(2 to false, HexView.fit(5, 4))
+    assertEquals(1 to false, HexView.fit(0, 4))
+    assertEquals(72, HexView.columnsOf(16, true, 4))
+  }
 }

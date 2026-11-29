@@ -19,7 +19,7 @@
   <extensions defaultExtensionNs="com.intellij">
     <fileType name="MsgPack" implementationClass="lsmsgpack.explorer.MsgPackFileType" fieldName="INSTANCE" extensions="msgpack;mpk"/>
     <fileEditorProvider implementation="lsmsgpack.explorer.MsgPackEditorProvider"/>
-    <toolWindow id="MsgPack Explorer" anchor="bottom" icon="AllIcons.FileTypes.BinaryData" factoryClass="lsmsgpack.explorer.ExplorerToolWindowFactory"
+    <toolWindow id="MsgPack Explorer" anchor="bottom" icon="lsmsgpack.explorer.ExplorerIcons.ToolWindow" factoryClass="lsmsgpack.explorer.ExplorerToolWindowFactory"
                 canCloseContents="true" doNotActivateOnStart="true"/>
     <!-- View as MsgPack after byte[] values in the Variables, Watches and hover popups: first, a node shows one link (with Rider's Explore in a menu) -->
     <xdebugger.nodeLinkActionProvider implementation="lsmsgpack.explorer.MsgPackNodeLinkProvider" order="first"/>
@@ -27,7 +27,7 @@
   </extensions>
 
   <actions>
-    <group id="LsMsgPack.Menu" text="MsgPack Explorer" popup="true">
+    <group id="LsMsgPack.Menu" text="MsgPack Explorer" popup="true" icon="lsmsgpack.explorer.ExplorerIcons.Explorer">
       <add-to-group group-id="ToolsMenu" anchor="last"/>
       <action id="LsMsgPack.OpenFile" class="lsmsgpack.explorer.OpenFileAction" text="Open File..." description="Opens a file in the MsgPack Explorer, whatever its extension"/>
       <action id="LsMsgPack.FromClipboard" class="lsmsgpack.explorer.FromClipboardAction" text="Explore Bytes from Clipboard"
@@ -36,15 +36,15 @@
               description="Reads the bytes of an expression of the paused program (byte[], Stream, List&lt;byte&gt;, Memory&lt;byte&gt;, HttpContent, a base64 string)"/>
     </group>
     <!-- The debugger's Variables and Watches -->
-    <action id="LsMsgPack.ViewVariable" class="lsmsgpack.explorer.ViewVariableAction" text="View as MsgPack"
+    <action id="LsMsgPack.ViewVariable" icon="lsmsgpack.explorer.ExplorerIcons.Explorer" class="lsmsgpack.explorer.ViewVariableAction" text="View as MsgPack"
             description="Reads the bytes of the value (byte[], Stream, List&lt;byte&gt;, Memory&lt;byte&gt;, HttpContent, a base64 string) into the MsgPack Explorer">
       <add-to-group group-id="XDebugger.ValueGroup" anchor="last"/>
     </action>
-    <action id="LsMsgPack.ViewAtCursor" class="lsmsgpack.explorer.ViewAtCursorAction" text="View as MsgPack"
+    <action id="LsMsgPack.ViewAtCursor" icon="lsmsgpack.explorer.ExplorerIcons.Explorer" class="lsmsgpack.explorer.ViewAtCursorAction" text="View as MsgPack"
             description="Reads the bytes of the selected expression, or the one under the caret, of the paused program into the MsgPack Explorer">
       <add-to-group group-id="EditorPopupMenu" anchor="last"/>
     </action>
-    <action id="LsMsgPack.ExploreFile" class="lsmsgpack.explorer.ExploreFileAction" text="Open in MsgPack Explorer" description="Shows the file in the MsgPack Explorer">
+    <action id="LsMsgPack.ExploreFile" icon="lsmsgpack.explorer.ExplorerIcons.Explorer" class="lsmsgpack.explorer.ExploreFileAction" text="Open in MsgPack Explorer" description="Shows the file in the MsgPack Explorer">
       <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
       <add-to-group group-id="EditorTabPopupMenu" anchor="last"/>
     </action>

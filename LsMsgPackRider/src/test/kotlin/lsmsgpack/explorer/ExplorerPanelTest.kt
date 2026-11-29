@@ -1,6 +1,11 @@
 package lsmsgpack.explorer
 
+import com.github.weisj.jsvg.parser.SVGLoader
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionGroup
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.Separator
+import com.intellij.openapi.actionSystem.ToggleAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.util.Disposer
@@ -9,6 +14,7 @@ import com.intellij.testFramework.BinaryLightVirtualFile
 import com.intellij.testFramework.EdtTestUtil
 import com.intellij.testFramework.LoggedErrorProcessor
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.TestApplicationManager
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -155,6 +161,67 @@ class ExplorerPanelTest {
     } finally {
       settings.state.displayLimit = before
     }
+  }
+
+  @Test
+  fun testMenusChangeTheSettings() = onEdt {
+    // The icons and their dark variants, read by the IDE's SVG library (icons of IconLoader are placeholders in tests)
+    for ((path, size) in listOf("/icons/explorer" to 16f, "/icons/toolWindow" to 20f, "/META-INF/pluginIcon" to 40f)) {
+      for (variant in listOf(".svg", "_dark.svg")) {
+        val url = ExplorerIcons::class.java.getResource(path + variant) ?: throw AssertionError("Missing $path$variant")
+        val svg = SVGLoader().load(url) ?: throw AssertionError("Unreadable $path$variant")
+        assertEquals(size, svg.size().width)
+      }
+    }
+
+    val settings = ExplorerSettings.getInstance()
+    val before = settings.state.displayLimit
+    val endianBefore = settings.state.endian
+    try {
+      settings.state.displayLimit = 5
+      val panel = open(File(samples, "AllSmallTypes.MsgPack").readBytes())
+      assertTrue(panel.currentModel.truncated)
+      val limited = panel.currentModel.items.size
+      val menus = children(panel.toolbar).filter { it is ActionGroup && it.templatePresentation.text != null }
+      assertEquals(listOf("File", "View", "Help"), menus.map { it.templatePresentation.text })
+      val view = children(menus[1] as ActionGroup)
+      assertEquals("Objects", view[0].templatePresentation.text)
+
+      // Limit: a value set elsewhere is one of the choices (in order), the chosen one is checked
+      val limit = view.first { it.templatePresentation.text == "Limit" } as ActionGroup
+      assertEquals(listOf("5", "500", "1000", "10000", "100000", "All (no limit)"), children(limit).map { it.templatePresentation.text })
+      assertEquals(listOf(true, false, false, false, false, false), children(limit).map { (it as ToggleAction).isSelected(TestActionEvent.createTestEvent(it)) })
+      // Choosing one reads the data again
+      choose(children(limit).last())
+      assertEquals(0L, settings.state.displayLimit)
+      waitFor("the whole model") { !panel.currentModel.truncated }
+      assertTrue(panel.currentModel.items.size > limited)
+      assertEquals(listOf("500", "1000", "10000", "100000", "All (no limit)"), children(limit).map { it.templatePresentation.text })
+
+      val endian = view.first { it.templatePresentation.text == "Endianness" } as ActionGroup
+      choose(children(endian)[1])
+      assertEquals("NeverSwap", settings.state.endian)
+    } finally {
+      settings.state.displayLimit = before
+      settings.state.endian = endianBefore
+    }
+  }
+
+  private fun children(group: ActionGroup): List<AnAction> = group.getChildren(TestActionEvent.createTestEvent(group)).filter { it !is Separator }
+
+  private fun choose(action: AnAction) {
+    (action as ToggleAction).setSelected(TestActionEvent.createTestEvent(action), true)
+  }
+
+  @Test
+  fun testHexViewFitsItsWidth() = onEdt {
+    val panel = open(File(samples, "AllSmallTypes.MsgPack").readBytes())
+    val hex = panel.hexView
+    val charWidth = hex.getFontMetrics(com.intellij.openapi.editor.colors.EditorFontType.getGlobalPlainFont()).charWidth('0')
+    hex.setSize(charWidth * 200, 400)
+    waitFor("groups of 8 with the offset and text") { hex.columns.second && hex.columns.first >= 32 && hex.columns.first % 8 == 0 }
+    hex.setSize(charWidth * 30, 400)
+    waitFor("8 bytes without the offset and text") { hex.columns == 8 to false }
   }
 
   @Test
