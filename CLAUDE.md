@@ -35,7 +35,7 @@ Project-specific notes live in a `CLAUDE.md` next to each project (loaded when y
 
 ```bash
 dotnet build LsMsgPack.slnf -c DEBUG                  # what CI does (.github/workflows/dotnet.yml), cross-platform projects only
-dotnet test LsMsgPack.slnf --no-build -c DEBUG -m:1   # one project at a time (7 GB RAM: parallel runs were OOM-killed)
+dotnet test LsMsgPack.slnf --no-build -c DEBUG -m:1   # one project at a time (parallel runs were OOM-killed on 7 GB; the machine has 16 GB now)
 dotnet test LsMsgPackUnitTests/LsMsgPackUnitTests.csproj -c Release --filter "TestCategory!=Benchmark"
 dotnet test LsMsgPackUnitTests/LsMsgPackUnitTests.csproj -c DebugKeepTrack --filter "TestCategory!=Benchmark"
 dotnet test LsMsgPackInteropTests/LsMsgPackInteropTests.csproj -c Release
