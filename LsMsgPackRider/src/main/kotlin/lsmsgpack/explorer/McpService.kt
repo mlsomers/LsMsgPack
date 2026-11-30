@@ -14,6 +14,7 @@ import com.intellij.openapi.application.ApplicationNamesInfo
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.components.serviceOrNull
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
@@ -28,7 +29,6 @@ import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.wm.IdeFocusManager
 import com.intellij.ui.SimpleColoredText
 import com.intellij.ui.SimpleTextAttributes
-import com.intellij.util.PlatformUtils
 import com.intellij.xdebugger.XDebugSession
 import com.intellij.xdebugger.XDebuggerManager
 import com.intellij.xdebugger.frame.XCompositeNode
@@ -106,7 +106,7 @@ class McpService : Disposable {
     fun getInstance(): McpService = service()
 
     /** "rider", or "jetbrains" in the other IDEs: what an agent passes as ide to pick this one when several run */
-    val ideId: String get() = if (PlatformUtils.isRider()) "rider" else "jetbrains"
+    val ideId: String get() = if (MsgPackLink.inRider) "rider" else "jetbrains"
 
     val ideName: String get() = "${ApplicationNamesInfo.getInstance().fullProductName} ${ApplicationInfo.getInstance().fullVersion}"
 
@@ -157,7 +157,7 @@ private class DebuggerHandler : BridgeHandler {
       }
     }
     // Rider presents objects without a type (the value text is "byte[109]"), its values know their .NET type
-    val dotNetTypes = if (MsgPackLink.inRider) onEdt { shown.map { runCatching { RiderValueTypes.typeOf(it.second) }.getOrNull() } } else null
+    val dotNetTypes = serviceOrNull<DotNetValueTypes>()?.let { types -> onEdt { shown.map { runCatching { types.typeOf(it.second) }.getOrNull() } } }
     val variables = shown.mapIndexed { i, (name, _) ->
       val type = (presented[i]?.first?.takeIf { it.isNotBlank() } ?: dotNetTypes?.get(i))?.let { unbraced(it) }
       // An object's value text is its type name ({DebugCycleTests}): only the type is listed

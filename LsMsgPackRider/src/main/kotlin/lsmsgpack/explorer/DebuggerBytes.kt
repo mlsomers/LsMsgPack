@@ -428,6 +428,15 @@ class MsgPackNodeLinkProvider : XDebuggerNodeLinkActionProvider {
   }
 }
 
+/**
+ * The .NET type of a value of Rider's debugger (the runtime type, else the declared one), e.g. byte[]; null for other values. Only Rider has
+ * it (RiderValueTypes, registered in lsmsgpack-rider.xml): the main plugin does not reference Rider's classes, which the plugin verifier
+ * reports as missing in the other IDEs.
+ */
+interface DotNetValueTypes {
+  fun typeOf(value: XValue): String?
+}
+
 /** The link of View as MsgPack, alone or with another provider's link (Rider's Explore of collections) in a menu. */
 object MsgPackLink {
   private const val ViewText = "View as MsgPack"

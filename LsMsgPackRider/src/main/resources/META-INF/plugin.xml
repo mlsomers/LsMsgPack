@@ -25,6 +25,22 @@
     also the bytes of variables of the paused program: Tools | MsgPack Explorer | Copy MCP Server Configuration.</p>
   ]]></description>
 
+  <!-- The Marketplace shows them as "What's New": newest version first -->
+  <change-notes><![CDATA[
+    <h3>2026.12.1.1</h3>
+    <ul>
+      <li>View as MsgPack also reads the bytes of JavaScript programs (<code>Uint8Array</code>, <code>Buffer</code>, <code>ArrayBuffer</code>;
+      Node.js, also in Rider) and Python programs (<code>bytes</code>, <code>bytearray</code>, <code>io.BytesIO</code>; PyCharm, IntelliJ IDEA
+      with the Python plugin), and the elements of an array of bytes in any other language the debugger shows</li>
+      <li>AI agents read the same values through the MCP server (<code>lsmsgpack-mcp</code>)</li>
+      <li>No references to Rider's classes outside Rider (IntelliJ IDEA and the other IDEs)</li>
+    </ul>
+    <h3>2026.11.30.1</h3>
+    <ul>
+      <li>First version: the MsgPack Explorer of the VS Code extension in the JetBrains IDEs</li>
+    </ul>
+  ]]></change-notes>
+
   <depends>com.intellij.modules.platform</depends>
   <!-- The debugger (intellij.platform.debugger.impl): View as MsgPack -->
   <depends>com.intellij.modules.xdebugger</depends>
