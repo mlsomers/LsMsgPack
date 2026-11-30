@@ -25,6 +25,7 @@ Project-specific notes live in a `CLAUDE.md` next to each project (loaded when y
 | `MsgPackExplorer/`, `LsMsgPackFiddlerInspector/`, `LsMsgPackVisualStudioPlugin/` | Windows-only tools (old-style .NET Framework projects) |
 | `MsgPackExplorer.Avalonia/` | MsgPack Explorer on Avalonia for any OS (on `LsMsgPack.Inspector`): the .NET tool `lsmsgpack-explorer` (package `LsMsgPack.Explorer`) |
 | `LsMsgPackVsCode/` | VS Code extension "MsgPack Explorer" + `Server/` (LsMsgPackInspector) |
+| `LsMsgPackRider/` | Rider plugin "MsgPack Explorer" (Kotlin/Swing, Gradle) over the same `LsMsgPackInspector`; not in the solution, not published yet |
 | `LsMsgPackMcpServer/` | MCP server / CLI `lsmsgpack-mcp` |
 | `LsMsgPackTypeScript/` | `lsmsgpack-ts`, TypeScript model generator |
 | `clients/typescript/` | npm `@lsmsgpack/client` |
@@ -34,13 +35,14 @@ Project-specific notes live in a `CLAUDE.md` next to each project (loaded when y
 
 ```bash
 dotnet build LsMsgPack.slnf -c DEBUG                  # what CI does (.github/workflows/dotnet.yml), cross-platform projects only
-dotnet test LsMsgPack.slnf --no-build -c DEBUG -m:1   # one project at a time (7 GB RAM: parallel runs were OOM-killed)
+dotnet test LsMsgPack.slnf --no-build -c DEBUG -m:1   # one project at a time (parallel runs were OOM-killed on 7 GB; the machine has 16 GB now)
 dotnet test LsMsgPackUnitTests/LsMsgPackUnitTests.csproj -c Release --filter "TestCategory!=Benchmark"
 dotnet test LsMsgPackUnitTests/LsMsgPackUnitTests.csproj -c DebugKeepTrack --filter "TestCategory!=Benchmark"
 dotnet test LsMsgPackInteropTests/LsMsgPackInteropTests.csproj -c Release
 dotnet test LsMsgPack.DataTests -c Release --filter "TestCategory!=Benchmark"   # the data reader add-on (Dapper and SQLite as test dependencies)
 dotnet test LsMsgPack.SignalRTests -c Release --filter "TestCategory!=Benchmark" # the hub protocol (Microsoft's MessagePack protocol and SignalR client as test dependencies)
 cd LsMsgPackVsCode && npm install && npm test         # after dotnet build of LsMsgPackVsCode/Server
+cd LsMsgPackRider && ./gradlew test                     # the Rider plugin (JAVA_HOME=<rider>/jbr, through limit.sh: see its CLAUDE.md)
 dotnet test LsMsgPack.GeneratorTests
 dotnet test LsMsgPack.AnalyzerTests
 dotnet test LsMsgPackTypeScriptTests

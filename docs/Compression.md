@@ -34,6 +34,8 @@ Use it where size matters more than a little time: files, caches, message queues
 | MessagePack-CSharp, `Lz4BlockArray` | 83,744 | 0.90 ms | 1.28 ms |
 | System.Text.Json | 330,710 | 0.94 ms | 1.50 ms |
 
+The [configurator](http://infotopie.nl/LsMsgPack/configurator.html) shows these costs together with the other options.
+
 Repetitive data compresses well: strings that recur (names, product codes, units), numbers in a small range, the keys of maps written with names. Random data (hashes, encrypted or already compressed bytes) does not: then the body is written as it is.
 
 ## What is written

@@ -29,6 +29,10 @@ if ! grep -q 'ConstructedEEType Name="[^"]*NumberArrayHandler_1&lt;Int32&gt;' "$
   echo "FAILED: the int[] of the context is not written in bulk"
   exit 1
 fi
+if ! grep -q 'ConstructedEEType Name="[^"]*NumberArrayHandler_1&lt;S_P_CoreLib_System_DateTime&gt;' "$map"; then
+  echo "FAILED: the DateTime[] of the context is not written in bulk"
+  exit 1
+fi
 "$out/publish/LsMsgPackAotSmokeTest" check "$out/golden.txt"
 
 # Without the source generator (LsMsgPackAotReflectionTest: this Program.cs with NO_GENERATOR, the model kept by a descriptor): the same bytes and values by reflection

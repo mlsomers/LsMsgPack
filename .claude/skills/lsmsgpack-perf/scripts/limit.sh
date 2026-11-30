@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs a command in its own systemd scope with a memory limit, so running out of memory kills that command only, not VS Code with everything it started.
-# Why: on this 7 GB machine the kernel's global OOM killer picked VS Code's processes (oom_score_adj 300) over the dotnet process that used the memory,
+# Why: on this machine (7 GB then, 16 GB now) the kernel's global OOM killer picked VS Code's processes (oom_score_adj 300) over the dotnet process that used the memory,
 # and systemd then stopped VS Code's whole scope (the terminals, Claude Code, every build). In a scope of its own with MemoryMax the kernel kills
 # inside that scope when it is full (cgroup OOM, exit 137), and .NET sees the limit (its GC heap hard limit is 75% of it: an OutOfMemoryException first).
 # oom_score_adj 1000 makes the command the first choice if the machine runs out anyway (children inherit it).

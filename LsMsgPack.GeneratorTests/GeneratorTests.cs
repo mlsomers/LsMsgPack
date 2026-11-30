@@ -241,7 +241,7 @@ namespace Numbers
         ".BulkArray<float>()", // also a property: in bulk, though it is the elements of the set too
         ".List<int?>()",
         ".List<global::Numbers.Color>()",
-        ".List<global::System.DateTime>()" })
+        ".BulkList<global::System.DateTime>()" })
         Assert.Contains(expected, code, expected);
       foreach (string unexpected in new[] { ".BulkArray<double>()", ".BulkArray<long>()", ".BulkArray<global::System.Guid>()", ".Array<sbyte>()", ".BulkArray<sbyte>()" })
         Assert.DoesNotContain(unexpected, code, unexpected);

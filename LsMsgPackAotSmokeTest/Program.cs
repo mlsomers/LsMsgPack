@@ -102,6 +102,7 @@ namespace LsMsgPackAotSmokeTest
     public List<Guid> Keys { get; set; }
     public decimal[] Prices { get; set; }
     public List<double> Readings { get; set; }
+    public DateTime[] Moments { get; set; } // in bulk in DateTimeFormat.Native (run.sh checks the map file)
   }
 
   /// <summary>
@@ -820,7 +821,8 @@ namespace LsMsgPackAotSmokeTest
           Samples = new[] { 1, -1, 300, int.MinValue },
           Keys = new List<Guid>() { new Guid("7d3c1b2a-5e4f-4a6b-9c8d-0e1f2a3b4c5d"), Guid.Empty },
           Prices = new[] { 12.5m, -0.01m, decimal.MaxValue },
-          Readings = new List<double>() { 0.5, double.NaN, -1e300 }
+          Readings = new List<double>() { 0.5, double.NaN, -1e300 },
+          Moments = new[] { new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc), new DateTime(2026, 1, 2, 3, 4, 5, 6, DateTimeKind.Unspecified), DateTime.MinValue }
         }
       };
     }

@@ -9,7 +9,7 @@ Two questions for every change: **is it faster** (A/B against a base build, same
 
 ## Memory: run builds and harnesses through `scripts/limit.sh`
 
-The machine has 7 GB. When it runs out, the kernel's OOM killer picks VS Code's processes (their `oom_score_adj` is 300) rather than the dotnet process that used the memory, and systemd then stops VS Code's whole scope: the terminals, Claude Code and every build with it. `scripts/limit.sh [-m 3G] [-s 256M] <command...>` runs the command in a systemd scope of its own with `MemoryMax`/`MemorySwapMax` and `oom_score_adj` 1000: running out kills that command only (exit 137), .NET sees the limit (its GC heap limit is 75% of it), and if the machine runs out anyway the command goes first. Use it for every `dotnet build`/`test`, setup script and harness run, still one dotnet step per command (`-nr:false`):
+The machine has 16 GB (7 GB until 2026-11-29, when the crashes below happened). When it runs out, the kernel's OOM killer picks VS Code's processes (their `oom_score_adj` is 300) rather than the dotnet process that used the memory, and systemd then stops VS Code's whole scope: the terminals, Claude Code and every build with it. `scripts/limit.sh [-m 3G] [-s 256M] <command...>` runs the command in a systemd scope of its own with `MemoryMax`/`MemorySwapMax` and `oom_score_adj` 1000: running out kills that command only (exit 137), .NET sees the limit (its GC heap limit is 75% of it), and if the machine runs out anyway the command goes first. Use it for every `dotnet build`/`test`, setup script and harness run, still one dotnet step per command (`-nr:false`):
 
 ```bash
 .claude/skills/lsmsgpack-perf/scripts/limit.sh -m 3G dotnet build X.csproj -c Release -nr:false

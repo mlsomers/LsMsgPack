@@ -1,0 +1,1154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LsMsgPack configurator</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4; --panel: #ffffff; --text: #1d1f23; --muted: #5d636c; --line: #dcdfe4; --soft: #eef0f3;
+    --accent: #2f6fdb; --good: #1a7f37; --warn: #a15c00; --bad: #c0362c;
+    --code-bg: #f3f4f7; --tag: #7a5af5; --str: #0b7a3e; --num: #1f5fc4; --key: #9a3b8f; --cmt: #7a808a; --kw: #b3261e;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15171a; --panel: #1d2024; --text: #e4e6ea; --muted: #9aa1ab; --line: #31353b; --soft: #262a2f;
+      --accent: #6d9eff; --good: #4ac26b; --warn: #e0a040; --bad: #ff7b72;
+      --code-bg: #171a1e; --tag: #b39dff; --str: #7ee2a8; --num: #8ab8ff; --key: #e59ad8; --cmt: #868d97; --kw: #ff9f97;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15171a; --panel: #1d2024; --text: #e4e6ea; --muted: #9aa1ab; --line: #31353b; --soft: #262a2f;
+    --accent: #6d9eff; --good: #4ac26b; --warn: #e0a040; --bad: #ff7b72;
+    --code-bg: #171a1e; --tag: #b39dff; --str: #7ee2a8; --num: #8ab8ff; --key: #e59ad8; --cmt: #868d97; --kw: #ff9f97;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  a { color: var(--accent); }
+  code, pre, .mono { font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace; font-size: 12.5px; }
+  header { padding: 14px 16px 6px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; }
+  header h1 { font-size: 1.2rem; margin: 0 12px 0 0; }
+  header label { display: grid; gap: 2px; font-size: .78rem; color: var(--muted); }
+  select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; max-width: 100%; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: var(--panel); color: var(--text); padding: 4px 10px; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+  .gauges { margin: 8px 16px 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .gauge { display: grid; grid-template-columns: 150px 1fr 150px; gap: 12px; align-items: center; margin: 6px 0; }
+  .gauge .name { font-weight: 600; }
+  .gauge .name small { display: block; font-weight: 400; color: var(--muted); font-size: .75rem; }
+  .gauge .value { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .gauge .value small { display: block; font-size: .72rem; font-weight: 400; color: var(--muted); }
+  .track { position: relative; height: 22px; background: var(--soft); border-radius: 6px; overflow: visible; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; transition: width .25s ease, background-color .25s; }
+  .marker { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); opacity: .55; }
+  .marker span { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: .68rem; color: var(--muted); white-space: nowrap; }
+  .ticks { position: relative; height: 14px; font-size: .66rem; color: var(--muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); }
+  .speedrow { display: grid; grid-template-columns: 50px 1fr; gap: 8px; align-items: center; margin: 4px 0; }
+  .speedrow b { font-size: .8rem; color: var(--muted); font-weight: 600; }
+  .summary { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: .82rem; }
+  .summary .basis { color: var(--muted); flex-basis: 100%; }
+  .chip { display: inline-block; padding: 1px 7px; border-radius: 10px; background: var(--soft); font-size: .76rem; margin: 2px 4px 2px 0; }
+  .chip.m { border: 1px solid var(--good); color: var(--good); background: transparent; }
+  .chip.e { border: 1px solid var(--warn); color: var(--warn); background: transparent; }
+  .warnings { color: var(--bad); font-size: .82rem; flex-basis: 100%; }
+  .warnings:empty { display: none; }
+  .changes { flex-basis: 100%; }
+  .changes:empty { display: none; }
+
+  main { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 12px; padding: 0 16px 24px; align-items: start; }
+  .col { min-width: 0; }
+  .options { max-height: calc(100vh - 24px); overflow: auto; position: sticky; top: 12px; padding-right: 4px; }
+  .group { margin-bottom: 12px; }
+  .group h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 6px 2px; }
+  .opt { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+  .opt.disabled { opacity: .5; }
+  .opt .head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .opt .head code { font-weight: 600; font-size: 12.5px; }
+  .opt .doc { font-size: .72rem; white-space: nowrap; text-decoration: none; }
+  .opt .doc:hover { text-decoration: underline; }
+  .opt .desc { color: var(--muted); font-size: .8rem; margin: 2px 0 4px; }
+  .choice { display: flex; gap: 6px; align-items: flex-start; margin: 3px 0; cursor: pointer; }
+  .choice input { margin-top: 3px; }
+  .choice .lbl { flex: 1; }
+  .choice .lbl em { font-style: normal; color: var(--muted); font-size: .76rem; }
+  .whatif { display: block; font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .whatif .up { color: var(--bad); } .whatif .down { color: var(--good); }
+  .proscons { font-size: .78rem; margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line); }
+  .proscons div { margin: 1px 0; }
+  .pro::before { content: "+ "; color: var(--good); font-weight: 700; }
+  .con::before { content: "− "; color: var(--bad); font-weight: 700; }
+  .opt select { width: 100%; margin-top: 2px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
+  .card h2 { font-size: .95rem; margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .card h2 small { font-weight: 400; color: var(--muted); font-size: .76rem; }
+  .card pre { margin: 0; padding: 10px 12px; background: var(--code-bg); overflow: auto; line-height: 1.5; white-space: pre; }
+  .card .note { padding: 6px 12px 10px; font-size: .78rem; color: var(--muted); }
+  .copy { font: inherit; font-size: .75rem; padding: 2px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--text); cursor: pointer; }
+  .t { color: var(--tag); } .s { color: var(--str); } .n { color: var(--num); } .k { color: var(--key); } .c { color: var(--cmt); font-style: italic; } .kw { color: var(--kw); } .x { color: var(--bad); font-weight: 600; }
+  .readers { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 12px; font-size: .8rem; border-top: 1px solid var(--line); }
+  .ok::before { content: "✓ "; color: var(--good); font-weight: 700; }
+  .no::before { content: "✗ "; color: var(--bad); font-weight: 700; }
+  footer { padding: 0 16px 24px; color: var(--muted); font-size: .78rem; }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .options { max-height: none; position: static; overflow: visible; }
+    .gauge { grid-template-columns: 1fr; gap: 4px; }
+    .gauge .value { text-align: left; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>LsMsgPack configurator</h1>
+  <label>Your data
+    <select id="profile"></select>
+  </label>
+  <label>Start from
+    <select id="preset"></select>
+  </label>
+  <label>Runtime
+    <span class="seg" id="runtime"><button data-v="JIT">JIT</button><button data-v="AOT">NativeAOT</button></span>
+  </label>
+  <label>&nbsp;<button class="copy" id="reset" type="button">Reset to defaults</button></label>
+</header>
+
+<section class="gauges" aria-live="polite">
+  <div class="gauge">
+    <div class="name">Size <small>of the payload, JSON = 100%</small></div>
+    <div>
+      <div class="track" id="sizeTrack"><div class="fill" id="sizeFill"></div><div class="marker" id="sizeMarker"><span>JSON</span></div></div>
+      <div class="ticks" id="sizeTicks"></div>
+    </div>
+    <div class="value"><span id="sizeVal"></span><small id="sizeAbs"></small></div>
+  </div>
+  <div class="gauge">
+    <div class="name">Speed <small>times as fast as System.Text.Json</small></div>
+    <div>
+      <div class="speedrow"><b>write</b><div class="track"><div class="fill" id="writeFill"></div><div class="marker" id="writeMarker"><span>JSON</span></div></div></div>
+      <div class="speedrow"><b>read</b><div class="track"><div class="fill" id="readFill"></div><div class="marker" id="readMarker"></div></div></div>
+      <div class="speedrow"><span></span><div class="ticks" id="speedTicks"></div></div>
+    </div>
+    <div class="value"><span id="speedVal"></span><small id="speedSub"></small></div>
+  </div>
+  <div class="summary">
+    <div id="basis" class="basis"></div>
+    <div id="warnings" class="warnings"></div>
+    <div id="changes" class="changes"></div>
+  </div>
+</section>
+
+<main>
+  <div class="col options" id="options" aria-label="Options"></div>
+  <div class="col">
+    <div class="card">
+      <h2><span>C# <small>only the settings that differ from the starting point</small></span><button class="copy" id="copyCode" type="button">Copy</button></h2>
+      <pre id="code"></pre>
+    </div>
+    <div class="card">
+      <h2><span>What is written <small>pseudo notation of the example invoice, not the exact bytes</small></span>
+        <span class="seg" id="outView"><button data-v="msgpack">MsgPack</button><button data-v="json">JSON</button></span></h2>
+      <pre id="output"></pre>
+      <div class="readers" id="readers"></div>
+      <div class="note">The example: an <code>Invoice</code> whose <code>Customer</code> and <code>Payer</code> are the same object, a <code>List&lt;Line&gt;</code> holding a <code>ServiceLine</code> (a subclass), a <code>Discount</code> of 0 and a <code>Note</code> that is null. Tags such as <span class="t">ext 6</span> or <span class="t">bin 16</span> name the MsgPack type of a value; decode real payloads with the <a href="https://github.com/mlsomers/LsMsgPack/blob/master/LsMsgPackVsCode/README.md" target="_blank" rel="noopener">MsgPack Explorer</a>.</div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  Sizes and speeds come from the benchmarks of <a href="https://github.com/mlsomers/LsMsgPack/blob/master/docs/Comparison.md" target="_blank" rel="noopener">Comparison.md</a> and the costs measured in the feature docs (Intel i7-7700K, Linux, .NET 8 and 10). A setup that was measured as a whole is marked <span class="chip m">measured</span>; anything combined from separate measurements, or derived from the model's contents, is marked <span class="chip e">estimate</span>. Your own data decides: measure it before you choose. What the smaller payloads save in cloud traffic: the <a href="http://infotopie.nl/LsMsgPack/cloud-savings.html" target="_blank" rel="noopener">savings calculator</a>. Not covered here: converters, custom extensions, callbacks, <a href="https://github.com/mlsomers/LsMsgPack/blob/master/docs/Streaming.md" target="_blank" rel="noopener">streaming</a>, the <a href="https://github.com/mlsomers/LsMsgPack/blob/master/docs/WebFormatters.md" target="_blank" rel="noopener">web formatters</a> (their own defaults) and <a href="https://github.com/mlsomers/LsMsgPack/blob/master/docs/SignalR.md" target="_blank" rel="noopener">SignalR</a>.
+</footer>
+
+<script>
+(function () {
+  'use strict';
+  const DOC = 'https://github.com/mlsomers/LsMsgPack/blob/master/docs/';
+
+  // ---------------------------------------------------------------------------------------------
+  // Measurements. size: % of the JSON bytes; w / r: times as fast as System.Text.Json; m: measured as a whole.
+  // Invoices and game messages: Comparison.md (.NET 10). Map layout with schema references for invoices:
+  // LsMsgPack/CLAUDE.md "Performance" (one run). The game rows marked m: 0 are derived (keys added to the
+  // array rows: one byte per property with the schema).
+  // ---------------------------------------------------------------------------------------------
+  const PROFILES = {
+    invoices: {
+      label: 'Business records: 100 invoices (330.6 KB as JSON)', short: '100 invoices',
+      jsonBytes: 338534, jsonReadNs: 1384500, objects: 1600, wrapped: 1600,
+      has: { decimal: true, guid: true, enums: true, dates: true },
+      base: {
+        Array: { none: { size: 53.0, w: 6.4, r: 6.5, m: 1 }, inline: { size: 65.2, w: 5.2, r: 6.3, m: 1 }, reference: { size: 53.0, w: 6.8, r: 6.5, m: 1 } },
+        Map: { none: { size: 95.3, w: 3.6, r: 5.8, m: 1 }, inline: { size: 68.8, w: 3.7, r: 5.5, m: 1 }, reference: { size: 57.0, w: 4.7, r: 5.7, m: 1 } }
+      },
+      // percentage points of the JSON size
+      add: { decimalText: -20, guidText: 0.6, enumName: 2, defaultsOffArray: 3, defaultsOffMap: 8, trim: -0.5, compactOff: 5, separatorNames: 1.5, dateTimestamp: -0.3 },
+      lz4: { Block: 0.34, BlockArray: 0.348, BlockHC: 0.237, m: 1 }, // Compression.md
+      measuredOptions: true
+    },
+    snapshot: {
+      label: 'Many small objects of numbers: a game snapshot of 15 players (2,928 B as JSON)', short: 'a snapshot',
+      jsonBytes: 2928, jsonReadNs: 21280, objects: 16, wrapped: 46,
+      has: {},
+      base: {
+        Array: { none: { size: 23.6, w: 15.3, r: 13.2, m: 1 }, inline: { size: 28.2, w: 12.4, r: 12.7, m: 1 }, reference: { size: 24.2, w: 14.7, r: 12.3, m: 1 } },
+        Map: { none: { size: 58.2, w: 7.2, r: 10.3, m: 1 }, inline: { size: 38.5, w: 7.3, r: 9.8, m: 0 }, reference: { size: 34.4, w: 8.0, r: 10.0, m: 0 } }
+      },
+      add: { decimalText: 0, guidText: 0, enumName: 0, defaultsOffArray: 6, defaultsOffMap: 12, trim: -1, compactOff: 4, separatorNames: 2, dateTimestamp: 0 },
+      lz4: { Block: 0.6, BlockArray: 0.61, BlockHC: 0.5, m: 0 },
+      measuredOptions: false
+    },
+    state: {
+      label: 'Tiny messages: one game state of 14 numbers (190 B as JSON)', short: 'a state',
+      jsonBytes: 190, jsonReadNs: 1441, objects: 1, wrapped: 3,
+      has: {},
+      base: {
+        Array: { none: { size: 23.7, w: 12.4, r: 11.5, m: 1 }, inline: { size: 68.9, w: 8.0, r: 9.9, m: 1 }, reference: { size: 33.2, w: 10.4, r: 9.5, m: 1 } },
+        Map: { none: { size: 57.9, w: 6.5, r: 9.1, m: 1 }, inline: { size: 79.5, w: 6.5, r: 8.5, m: 0 }, reference: { size: 43.7, w: 7.0, r: 8.5, m: 0 } }
+      },
+      add: { decimalText: 0, guidText: 0, enumName: 0, defaultsOffArray: 4, defaultsOffMap: 8, trim: -1, compactOff: 4, separatorNames: 3, dateTimestamp: 0 },
+      lz4: { Block: 0.9, BlockArray: 0.9, BlockHC: 0.85, m: 0 },
+      measuredOptions: false
+    }
+  };
+
+  const DEFAULTS = {
+    layout: 'Array', indexed: true, reference: false, complete: false, schemaVersion: 'Names',
+    typeIds: 'IfAmbiguous', fullName: false, references: 'None', compression: 'None',
+    defaults: true, shouldSerialize: false, trim: false, compact: true, endian: 'SwapIfCurrentSystemIsLittleEndian', order: 'Reflection',
+    naming: 'None', caseInsensitive: false, enumFormat: 'Number', enumNaming: 'None',
+    dateTime: 'Native', dateTimeOffset: 'TimestampAndOffset', guid: 'Binary', decimal: 'Extension',
+    extData: false, readErrors: 'FailFast', creation: 'ConstructorOrUninitialized', populate: 'Collections', fields: 'Attributed',
+    guard: false, limits: false, compiled: true, generator: false
+  };
+
+  // The presets of LsMsgPackPresets (LsMsgPack/LsMsgPackPresets.cs), as far as this page models them.
+  const MAPS = { dateTime: 'Timestamp', indexed: false, typeIds: 'Never', layout: 'Map', defaults: false };
+  const PRESETS = {
+    defaults: { label: 'LsMsgPack defaults', code: null, values: {} },
+    mpcs: { label: 'MessagePack-CSharp\'s bytes (preset)', code: 'LsMsgPackPresets.MessagePackCSharp()',
+      values: Object.assign({}, MAPS, { fields: 'Public', guid: 'String', decimal: 'String', dateTimeOffset: 'ClockTimeAndOffset' }),
+      note: 'also BigInteger as bin and MessagePack-CSharp\'s DateTimeOffset array' },
+    nerdbank: { label: 'Nerdbank.MessagePack\'s bytes (preset)', code: 'LsMsgPackPresets.Nerdbank()',
+      values: Object.assign({}, MAPS, { fields: 'Public' }), note: 'also its decimal and Guid extensions' },
+    generic: { label: 'Python, JavaScript, Go... (preset)', code: 'LsMsgPackPresets.Generic()',
+      values: Object.assign({}, MAPS, { guid: 'String', decimal: 'String', dateTimeOffset: 'Timestamp' }) }
+  };
+
+  // ---------------------------------------------------------------------------------------------
+  // The options: what they are, what they give and what they cost.
+  // ---------------------------------------------------------------------------------------------
+  const yes = (pro, con) => ({ pro: pro, con: con });
+  const GROUPS = [
+    { title: 'Layout and schema', items: [
+      { id: 'layout', name: 'ObjectLayout', doc: 'Compatibility.md#how-values-are-written', kind: 'radio',
+        desc: 'How an object with properties is written.',
+        choices: [
+          { v: 'Array', label: 'Array (default)', pro: 'No keys: the smallest and fastest to write.', con: 'Without the indexed schema the reader needs the same properties in the same order.' },
+          { v: 'Map', label: 'Map', pro: 'Keys with every value: what other MsgPack libraries read without configuration.', con: 'Larger, and slower to write (a key per value).' }
+        ] },
+      { id: 'indexed', name: 'UseIndexedSchema', doc: 'schema.md', kind: 'check', label: 'Indexed schema (default on)',
+        desc: 'A small map of type and property names in front of the body; the body refers to it by index.',
+        on: yes('Data of older and newer versions of your classes is read by name; type ids are one byte.', 'The names are written once per payload: heavy for tiny messages (131 B against 45 B for a game state).'),
+        off: yes('Smallest payload, nothing written twice.', 'Without names the classes of writer and reader must match (array layout), or every key is a name (map layout).') },
+      { id: 'reference', name: 'WriteSchemaReference', doc: 'ClientApps.md', kind: 'check', label: 'Schema reference instead of the schema',
+        desc: 'Writes an 18 byte id of the schema; the schema itself is kept in a SchemaStore.', needs: s => s.indexed, needsText: 'needs the indexed schema',
+        on: yes('Reading by name across versions for 18 bytes per message.', 'The reader needs the schema in its SchemaStore (share it once, e.g. at connect); other libraries can\'t read it.'),
+        off: yes('Every payload is self-contained.', 'The schema in every payload.') },
+      { id: 'complete', name: 'CompleteSchemas', doc: 'TypeScriptModels.md', kind: 'check', label: 'Complete schemas',
+        desc: 'With references: the schema of a root type gets all classes it can hold at once.', needs: s => s.indexed && s.reference, needsText: 'needs schema references',
+        on: yes('The schema id depends only on the types: every instance of a web farm writes the same ids, and clients can have them before the first message.', 'A larger schema, built at the first write.'),
+        off: yes('The schema has only the classes written so far.', 'The id can differ between processes until the schemas grew alike.') },
+      { id: 'schemaVersion', name: 'SchemaVersion', doc: 'schema.md#version-2-the-declared-types', kind: 'radio', needs: s => s.indexed, needsText: 'needs the indexed schema',
+        desc: 'Which schema is written; readers take both.',
+        choices: [
+          { v: 'Names', label: 'Names (default)', pro: 'The smallest schema: all a .NET reader needs.', con: 'A reader without the classes can\'t tell a 0 from a null that was left out.' },
+          { v: 'Described', label: 'Described (version 2)', pro: 'Kinds and defaults of every property: JavaScript and other readers without the classes get the types.', con: 'A larger inline schema (no cost per message with references).' }
+        ] },
+      { id: 'trim', name: 'TrimTrailingNulls', doc: 'References.md#what-is-written', kind: 'check', label: 'Trim trailing nils', needs: s => s.layout === 'Array', needsText: 'array layout only',
+        desc: 'Leaves out the nils at the end of an object\'s array.',
+        on: yes('A few bytes less per object; readers treat a missing value as nil.', 'Not MessagePack-CSharp\'s bytes (it writes every position); the header is patched after the values.'),
+        off: yes('The same bytes as MessagePack-CSharp\'s [Key(n)] arrays.', 'A nil per trailing value that was left out.') },
+      { id: 'compact', name: 'DynamicallyCompact', doc: 'Compatibility.md#how-values-are-written', kind: 'check', label: 'Smallest integer encoding (default on)',
+        desc: 'Writes each integer in the smallest MsgPack type it fits.',
+        on: yes('40 is one byte, not five.', 'Nothing measurable.'),
+        off: yes('Every integer has the width of its .NET type.', 'Larger payloads.') },
+      { id: 'endian', name: 'EndianAction', doc: 'Compatibility.md#how-values-are-written', kind: 'select',
+        desc: 'Byte order of multi-byte numbers. MsgPack is big-endian.',
+        choices: [
+          { v: 'SwapIfCurrentSystemIsLittleEndian', label: 'Big-endian, as the spec says (default)', pro: 'Every MsgPack library reads it.', con: 'Nothing.' },
+          { v: 'AlwaysSwap', label: 'AlwaysSwap', pro: 'For peers that get the byte order wrong.', con: 'Not the spec on big-endian machines.' },
+          { v: 'NeverSwap', label: 'NeverSwap', pro: 'For peers that ignore the byte order.', con: 'Not the spec on little-endian machines (most of them).' }
+        ] },
+      { id: 'order', name: 'PropertyOrder', doc: 'Compatibility.md#messagepack-csharp', kind: 'select',
+        desc: 'The order of the properties of an object (and in the schema). Decided once per type: free.',
+        choices: [
+          { v: 'Reflection', label: 'Reflection (default)', pro: 'As Type.GetProperties() returns them.', con: 'The runtime doesn\'t guarantee this order: use another one for arrays without the schema.' },
+          { v: 'Alphabetical', label: 'Alphabetical', pro: 'Stable whatever the compiler does.', con: 'Adding a property moves the ones after it.' },
+          { v: 'Declaration', label: 'Declaration', pro: 'The order of the source code, base classes first.', con: 'Moving code or splitting a partial class changes it.' },
+          { v: 'Explicit', label: 'Explicit ([DataMember(Order = n)])', pro: 'You decide the positions.', con: 'Attributes to maintain.' },
+          { v: 'TypeThenDeclaration', label: 'TypeThenDeclaration', pro: 'Values of the same type next to each other.', con: 'Changing a property\'s type moves it.' }
+        ] }
+    ] },
+    { title: 'Polymorphism and object graphs', items: [
+      { id: 'typeIds', name: 'AddTypeIdOptions', doc: 'schema.md', kind: 'radio',
+        desc: 'When the type of a value is written, so a List<Line> can hold a ServiceLine.',
+        choices: [
+          { v: 'Never', label: 'Never', pro: 'No type ids: what other libraries expect.', con: 'Subclasses are lost: the array layout refuses them, maps read them as the declared type.' },
+          { v: 'IfAmbiguous', label: 'IfAmbiguous (default)', pro: 'Only where the value\'s type differs from the declared one: polymorphism without attributes.', con: 'Only the values that need it pay.' },
+          { v: 'Always', label: 'Always', pro: 'Every object carries its type.', con: 'A wrapper per object, and the compiled writers are not used.' }
+        ] },
+      { id: 'fullName', name: 'AddTypeIdOption.FullName', doc: 'schema.md', kind: 'check', label: 'Full type names', needs: s => s.typeIds !== 'Never', needsText: 'needs type ids',
+        desc: 'Namespaces in the type names.',
+        on: yes('Two classes with the same name in different namespaces stay apart.', 'Longer names (in the schema, or per type id without it).'),
+        off: yes('Short names (Cat, not Zoo.Animals.Cat).', 'Class names must be unique within the assemblies searched.') },
+      { id: 'references', name: 'ReferenceHandling', doc: 'References.md', kind: 'radio',
+        desc: 'What happens to an object met again while writing.',
+        choices: [
+          { v: 'None', label: 'None (default)', pro: 'The fastest.', con: 'A shared object is written twice and read back as two copies; a cycle fails at MaxDepth.' },
+          { v: 'IgnoreCycles', label: 'IgnoreCycles', doc: 'schema.md#cycles', pro: 'A cycle becomes nil instead of an error, as System.Text.Json\'s IgnoreCycles.', con: 'Writing 11-21% slower for classes that can contain objects.' },
+          { v: 'Preserve', label: 'Preserve', pro: 'Shared objects and cycles keep their identity (one instance when read); repeated objects shrink to a reference.', con: 'Writing ~1.45x and reading ~1.3x the time; other libraries see an extension.' }
+        ] }
+    ] },
+    { title: 'Compression', items: [
+      { id: 'compression', name: 'Compression', doc: 'Compression.md', kind: 'radio', pkg: 'LsMsgPack.Lz4',
+        desc: 'LZ4 over the body (package LsMsgPack.Lz4), MessagePack-CSharp\'s format. Bodies under 64 bytes stay as they are.',
+        choices: [
+          { v: 'None', label: 'None (default)', pro: 'The fastest; over HTTP let the web server compress.', con: 'Repetitive data stays large.' },
+          { v: 'Block', label: 'Lz4Compression.Block', pro: 'Invoices to 34% of their MsgPack size; MessagePack-CSharp reads it.', con: 'Writing ~2.4x, reading ~1.3x the time; readers need the option too.' },
+          { v: 'BlockArray', label: 'Lz4Compression.BlockArray', pro: 'Blocks of 64 KiB: large bodies without one large buffer.', con: 'A little larger and slower than Block.' },
+          { v: 'BlockHC', label: 'Block, LZ4Level.L09_HC', pro: 'The smallest (invoices 24%), reads as fast as Block.', con: 'Writing ~34x the time: for data written once and read often.' }
+        ] }
+    ] },
+    { title: 'Values', items: [
+      { id: 'defaults', name: 'FilterDefaultValues', doc: 'Compatibility.md#lsmsgpack-presets', kind: 'check', label: 'Leave out default values (default on)',
+        desc: 'Null, 0, false, Guid.Empty... become nil (arrays) or are left out (maps).',
+        on: yes('Smaller: a zero decimal is 1 byte instead of 18.', 'A property initialized to something else (Retries = 3) reads back as 3, not as the 0 written.'),
+        off: yes('Every value written: the bytes other libraries write.', 'Larger payloads.') },
+      { id: 'shouldSerialize', name: 'FilterShouldSerialize', doc: 'schema.md#shouldserialize-methods', kind: 'check', label: 'Call ShouldSerialize{Name}() methods',
+        desc: 'Json.NET\'s convention: a method decides per value.',
+        on: yes('Drop-in for classes written for Json.NET.', 'A call per value of the properties that have a method; the others keep the fast paths.'),
+        off: yes('Nothing to call.', 'The methods are ignored.') },
+      { id: 'dateTime', name: 'DateTimeFormat', doc: 'Compatibility.md#how-values-are-written', kind: 'radio',
+        desc: 'How DateTime values are written. Readers take both.',
+        choices: [
+          { v: 'Native', label: 'Native (default, ext 6)', pro: 'Ticks and Kind: read back exactly as written (a Local value in the reader\'s time zone).', con: 'Other libraries see an unknown extension; whole seconds take 10 bytes instead of 6.' },
+          { v: 'Timestamp', label: 'Timestamp (ext -1)', pro: 'The MsgPack timestamp every library reads.', con: 'A moment in UTC: the Kind is lost.' }
+        ] },
+      { id: 'dateTimeOffset', name: 'DateTimeOffsetFormat', doc: 'Compatibility.md#how-values-are-written', kind: 'select',
+        desc: 'How DateTimeOffset values are written.',
+        choices: [
+          { v: 'TimestampAndOffset', label: '[moment, offset] (default, Nerdbank\'s)', pro: 'Keeps the offset.', con: 'Two values per date.' },
+          { v: 'Timestamp', label: 'Timestamp of the moment', pro: 'Every library reads it as a date.', con: 'The offset is lost.' },
+          { v: 'ClockTimeAndOffset', label: '[clock time, offset] (MessagePack-CSharp\'s)', pro: 'MessagePack-CSharp\'s bytes.', con: 'The array looks like the default: reader and writer must agree.' }
+        ] },
+      { id: 'enumFormat', name: 'EnumFormat', doc: 'Enums.md', kind: 'radio',
+        desc: 'How enum values are written. Readers take both.',
+        choices: [
+          { v: 'Number', label: 'Number (default)', pro: 'Compact and fast.', con: 'Renumbering the enum changes stored data; other languages see a number.' },
+          { v: 'Name', label: 'Name', pro: 'Safe against reordering, readable in any language (as JSON with a string enum converter).', con: 'A string per value.' }
+        ] },
+      { id: 'enumNaming', name: 'EnumNamingPolicy', doc: 'Enums.md#naming-policy', kind: 'select', needs: s => s.enumFormat === 'Name', needsText: 'needs enums by name',
+        desc: 'The written names of enum values.', choices: 'naming' },
+      { id: 'guid', name: 'GuidFormat', doc: 'Compatibility.md#how-values-are-written', kind: 'radio',
+        desc: 'How Guids are written (LsMsgPackOptions).',
+        choices: [
+          { v: 'Binary', label: 'Binary (default, bin 16)', pro: '18 bytes, copied as they are.', con: 'Other libraries get bytes, not a Guid.' },
+          { v: 'String', label: 'String', pro: 'What MessagePack-CSharp, Python and JavaScript expect.', con: '38 bytes, formatted and parsed.' }
+        ] },
+      { id: 'decimal', name: 'DecimalFormat', doc: 'Compatibility.md#how-values-are-written', kind: 'radio',
+        desc: 'How decimals are written (LsMsgPackOptions).',
+        choices: [
+          { v: 'Extension', label: 'Extension (default, ext 1)', pro: 'Exact and fast: the 16 bytes of the decimal.', con: '18 bytes for any value; other libraries see an extension.' },
+          { v: 'String', label: 'String', pro: '"123.45" is 7 bytes: invoices shrink a lot; MessagePack-CSharp\'s format.', con: 'Formatted and parsed: slower.' }
+        ] }
+    ] },
+    { title: 'Names', items: [
+      { id: 'naming', name: 'PropertyNamingPolicy', doc: 'NamingPolicies.md', kind: 'select',
+        desc: 'The written property names (map keys and schema).', choices: 'naming' },
+      { id: 'caseInsensitive', name: 'PropertyNameCaseInsensitive', doc: 'NamingPolicies.md#property-names', kind: 'check', label: 'Match names ignoring case when reading',
+        desc: 'For writers that change the case, such as a camelCase client.',
+        on: yes('Reads firstName into FirstName (on in the web formatters).', 'Only keys that are no exact name cost something: camelCase invoices 7.2 → 8.1 ms.'),
+        off: yes('Exact names only.', 'camelCase data is not read into PascalCase properties.') }
+    ] },
+    { title: 'Classes', items: [
+      { id: 'fields', name: 'SerializedFields', doc: 'Compatibility.md#fields', kind: 'select',
+        desc: 'Which fields are written besides the properties (FilterNonSettable in StaticFilters). Fields are as fast as properties.',
+        choices: [
+          { v: 'Attributed', label: 'Attributed (default: [DataMember], [JsonInclude]...)', pro: 'As System.Text.Json.', con: 'Public fields without an attribute are not written.' },
+          { v: 'Public', label: 'Public (+ attributed)', pro: 'As MessagePack-CSharp and Nerdbank.MessagePack; Unity types.', con: 'Public state you didn\'t mean to send is sent.' },
+          { v: 'All', label: 'All', pro: 'Every instance field.', con: 'Private state goes over the wire.' }
+        ] },
+      { id: 'extData', name: 'MsgPackExtensionData', doc: 'ExtensionData.md', kind: 'check', label: 'An extension data member on the class', model: true,
+        desc: 'A member that keeps the values the class doesn\'t have and writes them again.',
+        on: yes('An older service passes newer data on without losing fields.', 'Per object with the member: writing +12%, reading +16% when nothing is kept, more when values are kept.'),
+        off: yes('Nothing kept, nothing to check.', 'Unknown values are dropped.') },
+      { id: 'populate', name: 'Populate', doc: 'Populate.md#the-option', kind: 'select',
+        desc: 'Which members reading fills instead of replacing them. One test per member when a plan is built.',
+        choices: [
+          { v: 'Collections', label: 'Collections (default)', pro: 'Get-only collections are filled, as System.Text.Json does.', con: 'Get-only objects are skipped.' },
+          { v: 'GetOnly', label: 'GetOnly', pro: 'Also reads into the objects of get-only auto-properties.', con: 'Shared instances behind a getter could be changed.' },
+          { v: 'All', label: 'All', pro: 'Reads into every member holding an instance.', con: 'Objects created by the constructor are changed, not replaced.' }
+        ] },
+      { id: 'creation', name: 'ObjectCreation', doc: 'security.md', kind: 'radio',
+        desc: 'How objects are created when reading.',
+        choices: [
+          { v: 'Constructor', label: 'Constructor', pro: 'Constructors and initializers always run.', con: 'A class without a parameterless constructor is refused.' },
+          { v: 'ConstructorOrUninitialized', label: 'ConstructorOrUninitialized (default)', pro: 'The constructor when there is one, still reads classes without one.', con: 'Those get no initializers.' },
+          { v: 'Uninitialized', label: 'Uninitialized', pro: 'No constructor runs (like DataContractSerializer).', con: 'Slower on modern .NET (~55 ns against ~12 ns per object); only for trusted data.' }
+        ] }
+    ] },
+    { title: 'Reading errors and untrusted data', items: [
+      { id: 'readErrors', name: 'ReadErrors', doc: 'ReadDifferences.md#values-that-cant-be-read-readerrors', kind: 'radio',
+        desc: 'What happens to a value that can\'t be read into its property.',
+        choices: [
+          { v: 'FailFast', label: 'FailFast (default)', pro: 'The fastest: throw where it is found.', con: 'One error at a time.' },
+          { v: 'FailDeferred', label: 'FailDeferred', pro: 'Throws once, with every error and its path.', con: 'Reading ~10-15% slower (it collects the differences).' },
+          { v: 'ReportAndContinue', label: 'ReportAndContinue', pro: 'Returns what could be read, with a report for a helpdesk or a log.', con: 'Reading ~10-15% slower.' }
+        ] },
+      { id: 'guard', name: 'TypeGuard', doc: 'security.md#allowedtypesguard', kind: 'check', label: 'AllowedTypesGuard',
+        desc: 'Limits the types a type id in the data may pick.',
+        on: yes('Data from outside can\'t pick a type you didn\'t allow.', 'Asked only when the data picks another type than the declared one.'),
+        off: yes('Nothing to maintain.', 'Properties declared as object, an interface or a base class accept any type the resolvers find.') },
+      { id: 'limits', name: 'MaxObjects, MaxItems...', doc: 'security.md', kind: 'check', label: 'Limits for untrusted data',
+        desc: 'The limits of the HTTP serializer: 1,000,000 objects, 10,000,000 items, 64 MiB decompressed.',
+        on: yes('Small hostile data can\'t become millions of objects.', 'Counters that are always kept anyway: nothing measurable.'),
+        off: yes('No limit to hit for large trusted data.', 'MaxDepth (256) is the only limit.') }
+    ] },
+    { title: 'Code paths', items: [
+      { id: 'compiled', name: 'CompileWritersAfter / CompileReadersAfter', doc: 'SourceGenerator.md', kind: 'check', label: 'Compile writers and readers at runtime (default after 1000 objects)',
+        needs: s => s.runtime === 'JIT', needsText: 'only on a JIT',
+        desc: 'Builds the source generator\'s code at runtime, on the thread pool.',
+        on: yes('Generated-code speed without the generator.', '1-7 ms of compiling per type, in the background.'),
+        off: yes('No compiling.', 'Invoices write ~1.6x and read ~1.3x the time.') },
+      { id: 'generator', name: 'LsMsgPackContext', doc: 'SourceGenerator.md#measurements', kind: 'check', label: 'Source generator (a context class)', model: true,
+        desc: 'Readers and writers generated at compile time.',
+        on: yes('Needed for speed under NativeAOT (writing 4x as fast as without it); no warm-up.', 'A partial class with an attribute per root type; on a JIT about as fast as the compiled code.'),
+        off: yes('Plain classes, nothing to add.', 'Under NativeAOT reflection only: writing slower than System.Text.Json.') }
+    ] }
+  ];
+
+  const NAMING = [
+    { v: 'None', label: 'none: the .NET names (default)', pro: 'The names as declared.', con: 'JavaScript readers may expect camelCase.' },
+    { v: 'CamelCase', label: 'MsgPackNamingPolicy.CamelCase', pro: 'firstName, as JavaScript and System.Text.Json web defaults.', con: 'Readers without the policy need PropertyNameCaseInsensitive.' },
+    { v: 'SnakeCaseLower', label: 'MsgPackNamingPolicy.SnakeCaseLower', pro: 'first_name, as Python expects.', con: 'Longer names; readers need the policy too.' },
+    { v: 'SnakeCaseUpper', label: 'MsgPackNamingPolicy.SnakeCaseUpper', pro: 'FIRST_NAME.', con: 'Longer names; readers need the policy too.' },
+    { v: 'KebabCaseLower', label: 'MsgPackNamingPolicy.KebabCaseLower', pro: 'first-name.', con: 'Longer names; readers need the policy too.' },
+    { v: 'KebabCaseUpper', label: 'MsgPackNamingPolicy.KebabCaseUpper', pro: 'FIRST-NAME.', con: 'Longer names; readers need the policy too.' }
+  ];
+  GROUPS.forEach(g => g.items.forEach(o => { if (o.choices === 'naming') o.choices = NAMING; }));
+  const OPTION = {};
+  GROUPS.forEach(g => g.items.forEach(o => { OPTION[o.id] = o; }));
+
+  // ---------------------------------------------------------------------------------------------
+  // The estimate
+  // ---------------------------------------------------------------------------------------------
+  function estimate(s) {
+    const p = PROFILES[s.profile];
+    let measured = true;
+    const mark = m => { if (!m) measured = false; };
+    const notes = [];
+    const arr = s.layout === 'Array';
+    const mode = !s.indexed ? 'none' : (s.reference ? 'reference' : 'inline');
+    const b = p.base[s.layout][mode];
+    mark(b.m);
+    let size = b.size, wT = 1 / b.w, rT = 1 / b.r;
+    const om = p.measuredOptions; // options measured on this model
+
+    // The schema's share of the payload: the array rows differ by it alone.
+    let schemaPart = mode === 'inline' ? p.base.Array.inline.size - p.base.Array.none.size : 0;
+    if (mode === 'inline' && s.schemaVersion === 'Described') { const g = schemaPart * 0.7; size += g; schemaPart += g; rT *= 1.01; mark(0); }
+    if (s.typeIds !== 'Never' && s.fullName) {
+      if (mode === 'inline') { const g = schemaPart * 0.25; size += g; schemaPart += g; mark(0); }
+    }
+    if (s.typeIds === 'Always') {
+      const perObject = s.indexed ? 5 : (s.fullName ? 30 : 15);
+      size += p.wrapped * perObject / p.jsonBytes * 100;
+      if (s.runtime === 'JIT' && s.compiled) wT *= 1.6; // the compiled writers are not used
+      rT *= 1.1;
+      mark(0);
+    }
+    if (!s.defaults) { size += arr ? p.add.defaultsOffArray : p.add.defaultsOffMap; wT *= 0.98; mark(0); }
+    if (s.trim && arr) { size += p.add.trim; wT *= 1.01; mark(0); }
+    if (!s.compact) { size += p.add.compactOff; wT *= 0.98; mark(0); }
+    if (/Snake|Kebab/.test(s.naming)) {
+      if (!arr && !s.indexed) { size += p.add.separatorNames; mark(0); }
+      else if (mode === 'inline') { size += schemaPart * 0.08; mark(0); }
+    }
+    if (s.enumFormat === 'Name' && p.has.enums) { size += p.add.enumName; wT *= 1.02; rT *= 1.03; mark(0); }
+    if (s.dateTime === 'Timestamp' && p.has.dates) { size += p.add.dateTimestamp; wT *= 1.01; mark(0); }
+    if (s.guid === 'String' && p.has.guid) { size += p.add.guidText; wT *= 1.06; rT *= 1.06; mark(0); }
+    if (s.decimal === 'String' && p.has.decimal) { size += p.add.decimalText; wT *= 1.25; rT *= 1.32; mark(0); }
+
+    if (s.references === 'Preserve') { wT *= arr ? 1.47 : 1.44; rT *= arr ? 1.28 : 1.31; mark(om); }
+    else if (s.references === 'IgnoreCycles') { wT *= arr ? 1.18 : 1.13; mark(om); }
+    if (s.extData) { wT *= 1.12; rT *= 1.16; mark(0); }
+    if (s.readErrors !== 'FailFast') { rT *= 1.12; mark(0); }
+    if (s.creation === 'Uninitialized') { rT += 43 * p.objects / p.jsonReadNs; mark(0); }
+
+    if (s.runtime === 'JIT') {
+      if (s.generator) { wT *= arr ? 0.97 : 0.93; rT *= arr ? 1.04 : 1.0; mark(om); }
+      else if (!s.compiled) { wT *= 1.6; rT *= 1.3; mark(om); }
+    } else {
+      // SourceGenerator.md "Measurements": NativeAOT against System.Text.Json source generated under NativeAOT.
+      if (s.generator) { wT *= 1.44; } else { wT *= 5.9; rT *= 2.03; }
+      mark(om);
+      notes.push('NativeAOT: against System.Text.Json with its source generator, also under NativeAOT.');
+    }
+
+    if (s.compression !== 'None') {
+      const head = mode === 'inline' ? schemaPart : (mode === 'reference' ? 18 / p.jsonBytes * 100 : 0);
+      const body = size - head;
+      const bodyBytes = body / 100 * p.jsonBytes;
+      if (bodyBytes < 64) {
+        notes.push('The body is under 64 bytes: LZ4 leaves it as it is.');
+      } else {
+        size = head + body * p.lz4[s.compression];
+        if (s.compression === 'Block') { wT *= 2.4; rT *= 1.28; }
+        else if (s.compression === 'BlockArray') { wT *= 2.6; rT *= 1.28; }
+        else { wT *= 34; rT *= 1.24; }
+        mark(p.lz4.m && measured && mode === 'inline' && s.layout === 'Array');
+      }
+    }
+    return { size: Math.max(size, 1), w: 1 / wT, r: 1 / rT, measured: measured, notes: notes };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // State
+  // ---------------------------------------------------------------------------------------------
+  let state = Object.assign({ profile: 'invoices', preset: 'defaults', runtime: 'JIT', view: 'msgpack' }, DEFAULTS);
+  const presetBase = () => Object.assign({}, DEFAULTS, PRESETS[state.preset].values);
+
+  function enabled(s, o) { return !o.needs || o.needs(s); }
+
+  // An option that can't apply reads as its default (e.g. a schema reference without the schema).
+  function effective(s) {
+    const e = Object.assign({}, s);
+    GROUPS.forEach(g => g.items.forEach(o => { if (!enabled(s, o)) e[o.id] = DEFAULTS[o.id]; }));
+    if (!e.indexed) { e.reference = false; e.complete = false; e.schemaVersion = 'Names'; }
+    if (!e.reference) e.complete = false;
+    if (e.runtime !== 'JIT') e.compiled = DEFAULTS.compiled;
+    return e;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Formatting helpers
+  // ---------------------------------------------------------------------------------------------
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const fmt = (n, d) => new Intl.NumberFormat('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }).format(n);
+  const speedText = x => x >= 10 ? fmt(x, 0) + 'x' : fmt(x, 1) + 'x';
+  const bytesText = n => n >= 10240 ? fmt(n / 1024, 1) + ' KB' : fmt(Math.round(n), 0) + ' B';
+
+  function deltaText(cur, alt) {
+    const parts = [];
+    const ds = alt.size - cur.size;
+    if (Math.abs(ds) >= 0.5) parts.push(`<span class="${ds > 0 ? 'up' : 'down'}">size ${ds > 0 ? '+' : '−'}${fmt(Math.abs(ds), Math.abs(ds) < 10 ? 1 : 0)} pt</span>`);
+    const speed = (label, a, c) => {
+      const f = a / c;
+      if (f >= 1.02) parts.push(`<span class="down">${label} ${fmt(f, f < 3 ? 2 : 1)}x as fast</span>`);
+      else if (f <= 0.98) parts.push(`<span class="up">${label} ${fmt(1 / f, 1 / f < 3 ? 2 : 1)}x the time</span>`);
+    };
+    speed('write', alt.w, cur.w);
+    speed('read', alt.r, cur.r);
+    return parts.length ? parts.join(' · ') : 'no measurable change';
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Option panel
+  // ---------------------------------------------------------------------------------------------
+  function buildOptions() {
+    const root = $('options');
+    root.innerHTML = '';
+    GROUPS.forEach(g => {
+      const sec = document.createElement('section');
+      sec.className = 'group';
+      sec.innerHTML = `<h2>${esc(g.title)}</h2>`;
+      g.items.forEach(o => {
+        const div = document.createElement('div');
+        div.className = 'opt';
+        div.id = 'opt-' + o.id;
+        let html = `<div class="head"><code>${esc(o.name)}</code><a class="doc" href="${DOC + o.doc}" target="_blank" rel="noopener" title="Documentation">docs ↗</a></div>`;
+        html += `<div class="desc">${esc(o.desc)}<span class="needs"></span></div>`;
+        if (o.kind === 'check') {
+          html += `<label class="choice"><input type="checkbox" data-id="${o.id}"><span class="lbl">${esc(o.label)}<span class="whatif" data-whatif="${o.id}"></span></span></label>`;
+        } else if (o.kind === 'radio') {
+          o.choices.forEach(c => {
+            html += `<label class="choice"><input type="radio" name="${o.id}" value="${c.v}" data-id="${o.id}"><span class="lbl">${esc(c.label)}${c.doc ? ` <a class="doc" href="${DOC + c.doc}" target="_blank" rel="noopener">docs ↗</a>` : ''}<span class="whatif" data-whatif="${o.id}" data-v="${c.v}"></span></span></label>`;
+          });
+        } else {
+          html += `<select data-id="${o.id}" aria-label="${esc(o.name)}">${o.choices.map(c => `<option value="${c.v}">${esc(c.label)}</option>`).join('')}</select><span class="whatif" data-whatif="${o.id}" data-select="1"></span>`;
+        }
+        html += '<div class="proscons"></div>';
+        div.innerHTML = html;
+        sec.appendChild(div);
+      });
+      root.appendChild(sec);
+    });
+    root.addEventListener('change', ev => {
+      const el = ev.target;
+      const id = el.dataset.id;
+      if (!id) return;
+      const o = OPTION[id];
+      state[id] = o.kind === 'check' ? el.checked : el.value;
+      update();
+    });
+  }
+
+  function syncOptions(cur) {
+    GROUPS.forEach(g => g.items.forEach(o => {
+      const div = $('opt-' + o.id);
+      const on = enabled(state, o);
+      div.classList.toggle('disabled', !on);
+      div.querySelector('.needs').textContent = on || !o.needsText ? '' : ' (' + o.needsText + ')';
+      div.querySelectorAll('input, select').forEach(el => {
+        el.disabled = !on;
+        if (o.kind === 'check') el.checked = !!state[o.id];
+        else if (o.kind === 'radio') el.checked = el.value === state[o.id];
+        else el.value = state[o.id];
+      });
+      // what-if per alternative
+      div.querySelectorAll('[data-whatif]').forEach(w => {
+        if (!on) { w.innerHTML = ''; return; }
+        let alt;
+        if (o.kind === 'check') alt = !state[o.id];
+        else if (w.dataset.select) {
+          w.innerHTML = o.choices.filter(c => c.v !== state[o.id]).map(c => {
+            const e = estimate(effective(Object.assign({}, state, { [o.id]: c.v })));
+            const d = deltaText(cur, e);
+            return d === 'no measurable change' ? '' : `${esc(c.v)}: ${d}`;
+          }).filter(Boolean).join('<br>');
+          return;
+        } else alt = w.dataset.v;
+        if (o.kind === 'radio' && alt === state[o.id]) { w.innerHTML = ''; return; }
+        const e = estimate(effective(Object.assign({}, state, { [o.id]: alt })));
+        w.innerHTML = (o.kind === 'check' ? (alt ? 'turn on: ' : 'turn off: ') : '') + deltaText(cur, e);
+      });
+      // pros and cons of the current choice
+      let pc;
+      if (o.kind === 'check') pc = state[o.id] ? o.on : o.off;
+      else pc = o.choices.find(c => c.v === state[o.id]) || o.choices[0];
+      div.querySelector('.proscons').innerHTML = `<div class="pro">${esc(pc.pro)}</div><div class="con">${esc(pc.con)}</div>`;
+    }));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Gauges
+  // ---------------------------------------------------------------------------------------------
+  const SIZE_MAX = 130;
+  const LOG_MIN = -2, LOG_MAX = 5; // 0.25x .. 32x
+  const speedPos = x => Math.min(1, Math.max(0, (Math.log2(x) - LOG_MIN) / (LOG_MAX - LOG_MIN)));
+  // Against JSON: green when clearly better, amber when about the same, red when worse.
+  const sizeColor = pct => pct < 75 ? 'var(--good)' : (pct < 100 ? 'var(--warn)' : 'var(--bad)');
+  const speedColor = x => x >= 2 ? 'var(--good)' : (x >= 1 ? 'var(--warn)' : 'var(--bad)');
+
+  function buildTicks() {
+    $('sizeTicks').innerHTML = [0, 25, 50, 75, 100, 125].map(v => `<span style="left:${v / SIZE_MAX * 100}%">${v}%</span>`).join('');
+    $('speedTicks').innerHTML = [0.25, 0.5, 1, 2, 4, 8, 16, 32].map(v => `<span style="left:${speedPos(v) * 100}%">${v}x</span>`).join('');
+    $('sizeMarker').style.left = (100 / SIZE_MAX * 100) + '%';
+    $('writeMarker').style.left = $('readMarker').style.left = (speedPos(1) * 100) + '%';
+  }
+
+  function renderGauges(e) {
+    const p = PROFILES[state.profile];
+    const sf = $('sizeFill');
+    sf.style.width = Math.min(100, e.size / SIZE_MAX * 100) + '%';
+    sf.style.backgroundColor = sizeColor(e.size);
+    $('sizeVal').textContent = fmt(e.size, 0) + '%';
+    $('sizeAbs').textContent = `${p.short}: ${bytesText(p.jsonBytes)} → ${bytesText(p.jsonBytes * e.size / 100)}`;
+    const wf = $('writeFill'), rf = $('readFill');
+    wf.style.width = speedPos(e.w) * 100 + '%';
+    rf.style.width = speedPos(e.r) * 100 + '%';
+    wf.style.backgroundColor = speedColor(e.w);
+    rf.style.backgroundColor = speedColor(e.r);
+    $('speedVal').textContent = `${speedText(e.w)} / ${speedText(e.r)}`;
+    $('speedSub').textContent = 'write / read';
+    $('basis').innerHTML = (e.measured
+      ? '<span class="chip m">measured</span> a benchmark row of Comparison.md'
+      : '<span class="chip e">estimate</span> combined from separate measurements and the model\'s contents')
+      + (e.notes.length ? ' · ' + e.notes.map(esc).join(' · ') : '');
+  }
+
+  // What each change from the LsMsgPack defaults does, on its own.
+  function renderChanges(cur) {
+    const items = [];
+    Object.keys(DEFAULTS).forEach(id => {
+      if (state[id] === DEFAULTS[id]) return;
+      const o = OPTION[id];
+      if (!enabled(state, o)) return;
+      const without = estimate(effective(Object.assign({}, state, { [id]: DEFAULTS[id] })));
+      const d = deltaText(without, cur);
+      const shown = o.kind === 'check' ? (state[id] ? o.name : o.name + ' off') : o.name + ' = ' + state[id];
+      items.push(`<span class="chip"><b>${esc(shown)}</b>: ${d}</span>`);
+    });
+    $('changes').innerHTML = items.length ? '<span style="color:var(--muted)">Against the defaults: </span>' + items.join('') : '';
+  }
+
+  function renderWarnings(s) {
+    const w = [];
+    if (s.typeIds === 'Never' && s.layout === 'Array') w.push('AddTypeIdOptions = Never with the array layout: a ServiceLine in a List<Line> can\'t be written (it throws). Use maps, or keep type ids.');
+    if (s.typeIds === 'Never' && s.layout === 'Map') w.push('Without type ids the ServiceLine is read back as a Line: its Hours are lost.');
+    if (!s.indexed && s.layout === 'Array' && s.order === 'Reflection') w.push('Arrays without the schema: the reader matches values by position, and the Reflection order isn\'t guaranteed. Prefer PropertyOrder.Declaration or Explicit.');
+    if (s.creation === 'Uninitialized') w.push('Uninitialized objects skip constructors and initializers: only for data you trust.');
+    if (s.endian !== DEFAULTS.endian) w.push('This byte order breaks the MsgPack specification: only for peers that need it.');
+    if (s.runtime === 'AOT' && !s.generator) w.push('NativeAOT without the source generator: the app has to keep its model classes from the trimmer.');
+    $('warnings').innerHTML = w.map(esc).join('<br>');
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // C# code
+  // ---------------------------------------------------------------------------------------------
+  const NAMESPACE_OF = {
+    filters: 'LsMsgPack.TypeResolving.Filters', interfaces: 'LsMsgPack.TypeResolving.Interfaces', types: 'LsMsgPack.TypeResolving.Types',
+    compression: 'LsMsgPack.Compression', lz4: 'K4os.Compression.LZ4'
+  };
+
+  function buildCode(s) {
+    const base = presetBase();
+    const preset = PRESETS[state.preset];
+    const usings = new Set(['LsMsgPack']);
+    const set = [];           // [property, expression, comment]
+    const pre = [];           // lines before the options
+    const diff = id => s[id] !== base[id];
+
+    if (diff('layout')) set.push(['ObjectLayout', 'ObjectLayout.' + s.layout]);
+    if (diff('indexed')) set.push(['UseIndexedSchema', String(s.indexed)]);
+    if (s.indexed && s.reference) {
+      pre.push('// One store per process, shared by every serializer; the reader needs the schemas in its own store.');
+      pre.push('SchemaStore schemas = new SchemaStore();');
+      set.push(['SchemaStore', 'schemas']);
+      set.push(['WriteSchemaReference', 'true']);
+      if (s.complete) set.push(['CompleteSchemas', 'true']);
+    }
+    if (s.indexed && diff('schemaVersion')) set.push(['SchemaVersion', 'SchemaVersion.' + s.schemaVersion]);
+    let typeIds = 'AddTypeIdOption.' + s.typeIds;
+    if (s.typeIds !== 'Never' && s.fullName) typeIds += ' | AddTypeIdOption.FullName';
+    if (diff('typeIds') || (s.typeIds !== 'Never' && diff('fullName'))) set.push(['AddTypeIdOptions', typeIds]);
+    if (diff('references')) set.push(['ReferenceHandling', 'ReferenceHandling.' + s.references]);
+    if (s.compression !== 'None') {
+      usings.add(NAMESPACE_OF.compression);
+      if (s.compression === 'BlockHC') {
+        usings.add(NAMESPACE_OF.lz4);
+        set.push(['Compression', 'new Lz4Compression(MsgPackCompressionLayout.Block, LZ4Level.L09_HC)', 'package LsMsgPack.Lz4']);
+      } else set.push(['Compression', 'Lz4Compression.' + s.compression, 'package LsMsgPack.Lz4; readers need it too']);
+    }
+    if (diff('defaults') || diff('shouldSerialize')) {
+      usings.add(NAMESPACE_OF.interfaces); usings.add(NAMESPACE_OF.filters);
+      const f = [];
+      if (s.defaults) f.push('new FilterDefaultValues()');
+      if (s.shouldSerialize) f.push('new FilterShouldSerialize()');
+      set.push(['DynamicFilters', f.length ? `new IMsgPackPropertyIncludeDynamically[] { ${f.join(', ')} }` : 'new IMsgPackPropertyIncludeDynamically[0]', f.length ? '' : 'every value written']);
+    }
+    if (s.layout === 'Array' && s.trim) set.push(['TrimTrailingNulls', 'true']);
+    if (diff('compact')) set.push(['DynamicallyCompact', String(s.compact)]);
+    if (diff('endian')) set.push(['EndianAction', 'EndianAction.' + s.endian]);
+    if (diff('order')) set.push(['PropertyOrder', 'PropertyOrder.' + s.order]);
+    if (diff('naming')) set.push(['PropertyNamingPolicy', s.naming === 'None' ? 'null' : 'MsgPackNamingPolicy.' + s.naming]);
+    if (diff('caseInsensitive')) set.push(['PropertyNameCaseInsensitive', String(s.caseInsensitive)]);
+    if (diff('enumFormat')) set.push(['EnumFormat', 'EnumFormat.' + s.enumFormat]);
+    if (s.enumFormat === 'Name' && diff('enumNaming')) set.push(['EnumNamingPolicy', s.enumNaming === 'None' ? 'null' : 'MsgPackNamingPolicy.' + s.enumNaming]);
+    if (diff('dateTime')) set.push(['DateTimeFormat', 'DateTimeFormat.' + s.dateTime]);
+    if (diff('dateTimeOffset')) set.push(['DateTimeOffsetFormat', 'DateTimeOffsetFormat.' + s.dateTimeOffset]);
+    if (diff('guid')) set.push(['GuidFormat', 'GuidFormat.' + s.guid]);
+    if (diff('decimal')) set.push(['DecimalFormat', 'DecimalFormat.' + s.decimal]);
+    if (diff('fields')) {
+      usings.add(NAMESPACE_OF.interfaces); usings.add(NAMESPACE_OF.filters);
+      set.push(['StaticFilters', `new IMsgPackPropertyIncludeStatically[]\n  {\n    new FilterNonSettable(GetOnlyProperties.All, NonPublicProperties.None, SerializedFields.${s.fields}),\n    new FilterIgnoredAttribute(),\n    new FilterStatic()\n  }`]);
+    }
+    if (diff('populate')) set.push(['Populate', 'PopulateMembers.' + s.populate]);
+    if (diff('creation')) set.push(['ObjectCreation', 'ObjectCreation.' + s.creation]);
+    if (diff('readErrors')) set.push(['ReadErrors', 'ReadErrorHandling.' + s.readErrors]);
+    if (s.guard) { usings.add(NAMESPACE_OF.types); set.push(['TypeGuard', 'new AllowedTypesGuard().AllowAssemblyOf(typeof(Invoice))', 'the types of your model only']); }
+    if (s.limits) {
+      set.push(['MaxObjects', '1_000_000']);
+      set.push(['MaxItems', '10_000_000']);
+      if (s.compression !== 'None') set.push(['MaxDecompressedLength', '64 * 1024 * 1024']);
+    }
+    if (s.runtime === 'JIT' && !s.compiled) { set.push(['CompileWritersAfter', '-1']); set.push(['CompileReadersAfter', '-1']); }
+
+    const lines = [];
+    [...usings].sort((a, b) => a === 'LsMsgPack' ? -1 : (b === 'LsMsgPack' ? 1 : a.localeCompare(b))).forEach(u => lines.push(`using ${u};`));
+    lines.push('');
+    if (s.generator) {
+      lines.push('[LsMsgPackSerializable(typeof(Invoice))]');
+      lines.push('[LsMsgPackSerializable(typeof(ServiceLine))] // a subclass only met through type ids');
+      lines.push('public partial class AppMsgPackContext : LsMsgPackContext { }');
+      lines.push('');
+    }
+    if (s.extData) {
+      lines.push('public class Invoice');
+      lines.push('{');
+      lines.push('  // ... the properties');
+      lines.push('  public MsgPackExtensionData Extra { get; set; } // keeps what this version of the class lacks');
+      lines.push('}');
+      lines.push('');
+    }
+    pre.forEach(l => lines.push(l));
+    if (preset.code) {
+      lines.push(`LsMsgPackOptions options = ${preset.code};` + (preset.note ? ` // ${preset.note}` : ''));
+      set.forEach(([k, v, c]) => lines.push(`options.${k} = ${v.replace(/\n  /g, '\n')};` + (c ? ` // ${c}` : '')));
+    } else if (set.length === 0) {
+      lines.push('LsMsgPackOptions options = new LsMsgPackOptions(); // the defaults');
+    } else {
+      lines.push('LsMsgPackOptions options = new LsMsgPackOptions()');
+      lines.push('{');
+      set.forEach(([k, v, c], i) => lines.push(`  ${k} = ${v}${i < set.length - 1 ? ',' : ''}` + (c ? ` // ${c}` : '')));
+      lines.push('};');
+    }
+    lines.push(s.generator
+      ? 'LsMsgPackSerializer serializer = new LsMsgPackSerializer(AppMsgPackContext.Default, options);'
+      : 'LsMsgPackSerializer serializer = new LsMsgPackSerializer(options); // one per process: it caches its plans');
+    lines.push('');
+    lines.push('byte[] bytes = serializer.Serialize(invoice);');
+    if (s.readErrors === 'ReportAndContinue') {
+      lines.push('Invoice copy = serializer.Deserialize<Invoice>(bytes, out ReadDifferences differences);');
+      lines.push('if (differences != null) logger.LogWarning(differences.GenerateReport()); // null when the data matched');
+    } else {
+      lines.push('Invoice copy = serializer.Deserialize<Invoice>(bytes);');
+    }
+    return lines.join('\n');
+  }
+
+  function highlightCs(src) {
+    const re = /(\/\/[^\n]*)|("(?:[^"\\]|\\.)*")|\b(using|new|public|partial|class|byte|true|false|null|typeof|out|get|set|if)\b|(\b-?\d[\d_]*\b)/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(src))) {
+      out += esc(src.slice(last, m.index));
+      if (m[1]) out += `<span class="c">${esc(m[1])}</span>`;
+      else if (m[2]) out += `<span class="s">${esc(m[2])}</span>`;
+      else if (m[3]) out += `<span class="kw">${m[3]}</span>`;
+      else out += `<span class="n">${m[4]}</span>`;
+      last = re.lastIndex;
+    }
+    return out + esc(src.slice(last));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The example and its pseudo output
+  // ---------------------------------------------------------------------------------------------
+  const str = v => ({ k: 'str', v: v, t: 'System.String' });
+  const int = v => ({ k: 'int', v: v, t: 'System.Int32' });
+  const dec = (v, isDefault) => ({ k: 'dec', v: v, t: 'System.Decimal', isDefault: !!isDefault });
+  const customer = { k: 'obj', type: 'Customer', decl: 'Customer', t: 'Shop.Customer', props: [['Name', str('Acme BV')], ['Country', str('NL')]] };
+  const SAMPLE = { k: 'obj', type: 'Invoice', decl: 'Invoice', t: 'Shop.Invoice', props: [
+    ['Id', { k: 'guid', v: '3f2504e0-4f89-11d3-9a0c-0305e82c3301', t: 'System.Guid' }],
+    ['IssuedAt', { k: 'date', v: '2026-11-30T09:15:00Z', t: 'System.DateTime' }],
+    ['Status', { k: 'enum', name: 'PaidInFull', n: 2, t: 'Shop.InvoiceStatus' }],
+    ['Customer', customer],
+    ['Payer', customer],
+    ['Lines', { k: 'list', t: 'System.Collections.Generic.List`1[Shop.Line]', items: [
+      { k: 'obj', type: 'Line', decl: 'Line', t: 'Shop.Line', props: [['Product', str('Bolt M6')], ['Quantity', int(40)], ['UnitPrice', dec('0.12')]] },
+      { k: 'obj', type: 'ServiceLine', decl: 'Line', t: 'Shop.ServiceLine', props: [['Product', str('Assembly')], ['Quantity', int(1)], ['UnitPrice', dec('45.00')], ['Hours', { k: 'float', v: '1.5', t: 'System.Double', own: true }]] }
+    ] }],
+    ['Discount', dec('0', true)],
+    ['Note', { k: 'null', t: 'System.String' }]
+  ] };
+  const KEPT = ['PoNumber', str('PO-7781')];
+  const V2KIND = { str: 'string', int: 'int', dec: 'decimal', float: 'float', guid: 'guid', date: 'datetime', null: 'string' };
+
+  function policy(name, p) {
+    if (p === 'None') return name;
+    if (p === 'CamelCase') return name.charAt(0).toLowerCase() + name.slice(1);
+    const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' ');
+    const sep = /Snake/.test(p) ? '_' : '-';
+    const joined = words.join(sep);
+    return /Upper/.test(p) ? joined.toUpperCase() : joined.toLowerCase();
+  }
+
+  function ordered(obj, order) {
+    const props = obj.props.map((p, i) => ({ name: p[0], v: p[1], i: i }));
+    if (order === 'Alphabetical') return props.sort((a, b) => a.name < b.name ? -1 : (a.name > b.name ? 1 : 0));
+    if (order === 'TypeThenDeclaration') return props.sort((a, b) => a.v.t < b.v.t ? -1 : (a.v.t > b.v.t ? 1 : a.i - b.i));
+    if (order === 'Reflection') return props.filter(p => p.v.own).concat(props.filter(p => !p.v.own)); // GetProperties: the derived class's own first
+    return props; // Declaration, Explicit: base class first
+  }
+
+  // Nodes: { leaf: html, len } | { open, close, items: [node | {key, node}] }
+  const L = (html, len) => ({ leaf: html, len: len });
+  const T = t => `<span class="t">${esc(t)}</span> `;
+  const S = v => `<span class="s">"${esc(v)}"</span>`;
+  const N = v => `<span class="n">${esc(v)}</span>`;
+  const K = v => typeof v === 'number' ? `<span class="n">${v}</span>` : `<span class="k">"${esc(v)}"</span>`;
+
+  function renderPayload(s) {
+    const entries = [];      // [{type, names, idx}]
+    const entryOf = {};
+    const seen = new Map();  // object → path
+    const errors = [];
+
+    function entryFor(obj) {
+      if (entryOf[obj.type]) return entryOf[obj.type];
+      const names = ordered(obj, s.order).map(p => ({ name: policy(p.name, s.naming), v: p.v }));
+      if (obj === SAMPLE && s.extData) names.push({ name: KEPT[0], v: KEPT[1], kept: true });
+      const e = { type: s.typeIds !== 'Never' && s.fullName ? 'Shop.' + obj.type : obj.type, names: names, idx: entries.length, obj: obj };
+      entries.push(e);
+      entryOf[obj.type] = e;
+      return e;
+    }
+
+    function leaf(v) {
+      switch (v.k) {
+        case 'str': return L(S(v.v), v.v.length + 2);
+        case 'int': return s.compact ? L(N(v.v), String(v.v).length) : L(T('int32') + N(v.v), 6 + String(v.v).length);
+        case 'float': return L(T('float64') + N(v.v), 8 + v.v.length);
+        case 'dec': return s.decimal === 'String' ? L(S(v.v), v.v.length + 2) : L(T('ext 1') + N(v.v), 6 + v.v.length);
+        case 'guid': return s.guid === 'String' ? L(S(v.v), 38) : L(T('bin 16') + N(v.v.replace(/-/g, '').slice(0, 8) + '…' + v.v.slice(-4)), 21);
+        case 'date': return s.dateTime === 'Native' ? L(T('ext 6') + N(v.v) + ' <span class="c">Utc</span>', 30) : L(T('timestamp') + N(v.v), 30);
+        case 'enum': return s.enumFormat === 'Name'
+          ? (n => L(S(n), n.length + 2))(policy(v.name, s.enumNaming))
+          : L(s.compact ? N(v.n) : T('int32') + N(v.n), 1);
+        case 'null': return L('<span class="n">nil</span>', 3);
+      }
+      return L('?', 1);
+    }
+
+    function value(v, path) {
+      if (v.k === 'obj') return object(v, path);
+      if (v.k === 'list') {
+        if (s.references === 'Preserve') { if (seen.has(v)) return ref(v); seen.set(v, path); }
+        return { open: '[', close: ']', items: v.items.map((it, i) => value(it, path.concat(i))) };
+      }
+      return leaf(v);
+    }
+
+    function ref(v) {
+      const p = seen.get(v);
+      return L(T('ext 5') + `<span class="c">reference to [${p.join(', ')}], the same ${esc(v.type || 'list')}</span>`, 40);
+    }
+
+    function object(obj, path) {
+      if (s.references === 'Preserve' && seen.has(obj)) return ref(obj);
+      const needsId = s.typeIds === 'Always' || (s.typeIds === 'IfAmbiguous' && obj.type !== obj.decl);
+      const ambiguous = obj.type !== obj.decl;
+      const entry = s.indexed ? entryFor(obj) : null;
+      const props = entry ? entry.names : ordered(obj, s.order).map(p => ({ name: policy(p.name, s.naming), v: p.v }));
+      if (!entry && obj === SAMPLE && s.extData) props.push({ name: KEPT[0], v: KEPT[1], kept: true });
+      const id = entry ? K(entry.idx) : K(s.typeIds !== 'Never' && s.fullName ? 'Shop.' + obj.type : obj.type);
+      const idLen = entry ? 1 : obj.type.length + 2;
+      if (ambiguous && s.typeIds === 'Never' && s.layout === 'Array') {
+        errors.push('ServiceLine');
+        return L('<span class="x">MsgPackException: a ServiceLine where a Line is declared needs a type id in the array layout</span>', 90);
+      }
+      const leftOut = p => s.defaults && (p.v.k === 'null' || p.v.isDefault);
+      if (s.layout === 'Array') {
+        const wrapped = needsId;
+        const myPath = wrapped ? path.concat(1) : path;
+        if (s.references === 'Preserve') seen.set(obj, path);
+        const items = [];
+        props.forEach((p, i) => { items.push(leftOut(p) ? L('<span class="n">nil</span>', 3) : withKept(value(p.v, myPath.concat(i)), p)); });
+        if (s.trim) while (items.length && items[items.length - 1].leaf === '<span class="n">nil</span>') items.pop();
+        const arr = { open: '[', close: ']', items: items };
+        if (!wrapped) return arr;
+        return { open: '{', close: '}', items: [{ key: L(K(''), 2), node: L(id, idLen) }, { key: L(K('@'), 3), node: arr }] };
+      }
+      // maps
+      if (s.references === 'Preserve') seen.set(obj, path);
+      const items = [];
+      if (needsId) items.push({ key: L(K(''), 2), node: L(id, idLen) });
+      props.forEach((p, i) => {
+        if (leftOut(p)) return;
+        const key = entry ? L(K(i), String(i).length) : L(K(p.name), p.name.length + 2);
+        items.push({ key: key, node: withKept(value(p.v, path.concat(items.length)), p) });
+      });
+      return { open: '{', close: '}', items: items };
+    }
+
+    function withKept(node, p) {
+      if (!p.kept) return node;
+      return L(node.leaf + ' <span class="c">kept by Extra: this class has no PoNumber</span>', node.len + 40);
+    }
+
+    const body = value(SAMPLE, []);
+    const out = [];
+    const mode = !s.indexed ? 'none' : (s.reference ? 'reference' : 'inline');
+    if (mode === 'inline') {
+      out.push('<span class="c">// 1. the schema, once per payload: the body refers to its entries and positions</span>');
+      out.push(format(schemaNode(entries, s), 0));
+      out.push('<span class="c">// 2. the body</span>');
+    } else if (mode === 'reference') {
+      out.push(T('ext 2') + N('a91c5e07…3f2d') + ' <span class="c">// 18 bytes: the schema id, the schema itself is in the SchemaStore</span>');
+      out.push('<span class="c">// the body (entries and positions of the stored schema)</span>');
+    }
+    if (s.compression !== 'None') {
+      out.push(T(s.compression === 'BlockArray' ? 'ext 98 + bin per 64 KiB' : 'ext 99') + '<span class="c">LZ4' + (s.compression === 'BlockHC' ? ' (high compression)' : '') + ' of the body below, when it is 64 bytes or longer and gets shorter</span>');
+    }
+    out.push(format(body, 0));
+    if (s.references !== 'Preserve') out.push('<span class="c">// Customer and Payer are one object: written twice, read back as two copies' + (s.references === 'IgnoreCycles' ? ' (only a cycle becomes nil)' : '') + '</span>');
+    if (s.endian === 'NeverSwap' || s.endian === 'AlwaysSwap') out.push('<span class="c">// multi-byte numbers in the byte order of EndianAction.' + s.endian + '</span>');
+    return out.join('\n');
+  }
+
+  function schemaNode(entries, s) {
+    const items = entries.map(e => {
+      const names = e.names.map(n => {
+        if (s.schemaVersion !== 'Described') return L(S(n.name), n.name.length + 2);
+        let kind;
+        if (n.kept) kind = L(S(n.name), n.name.length + 2);
+        else {
+          const v = n.v;
+          let t;
+          if (v.k === 'obj') { const target = entries.find(x => x.obj.type === v.decl); t = target ? N(target.idx) : N('?'); }
+          else if (v.k === 'list') { const target = entries.find(x => x.obj.type === 'Line'); t = '[' + S('list') + ', ' + (target ? N(target.idx) : N('?')) + ']'; }
+          else if (v.k === 'enum') t = S(s.enumFormat === 'Name' ? 'string' : 'int');
+          else t = S(V2KIND[v.k]);
+          kind = L('[' + S(n.name) + ', ' + t + ']', n.name.length + 16);
+        }
+        return kind;
+      });
+      return { key: L(K(e.type), e.type.length + 2), node: { open: '[', close: ']', items: names } };
+    });
+    if (s.schemaVersion === 'Described') items.push({ key: L(K(''), 2), node: L('[[' + S('@') + ', ' + N(0) + ']]', 10) });
+    return { open: '{', close: '}', items: items };
+  }
+
+  function lenOf(n) {
+    if (n.leaf !== undefined) return n.len;
+    return n.items.reduce((a, it) => a + (it.key ? lenOf(it.key) + 2 + lenOf(it.node) : lenOf(it)) + 2, 2);
+  }
+  function inline(n) {
+    if (n.leaf !== undefined) return n.leaf;
+    return n.open + ' ' + n.items.map(it => it.key ? inline(it.key) + ': ' + inline(it.node) : inline(it)).join(', ') + ' ' + n.close;
+  }
+  function format(n, depth) {
+    if (n.leaf !== undefined) return n.leaf;
+    if (lenOf(n) + depth * 2 < 78) return inline(n);
+    const pad = '  '.repeat(depth + 1);
+    if (n.items.every(it => !it.key && it.leaf !== undefined && it.len < 40)) {
+      // a list of names or short values: as many per line as fit
+      const rows = [];
+      let row = [], width = 0;
+      n.items.forEach(it => {
+        if (row.length && width + it.len + 2 > 76 - pad.length) { rows.push(row); row = []; width = 0; }
+        row.push(it.leaf); width += it.len + 2;
+      });
+      if (row.length) rows.push(row);
+      return n.open + '\n' + rows.map(r => pad + r.join(', ')).join(',\n') + '\n' + '  '.repeat(depth) + n.close;
+    }
+    const inner = n.items.map(it => pad + (it.key ? inline(it.key) + ': ' + format(it.node, depth + 1) : format(it, depth + 1)));
+    return n.open + '\n' + inner.join(',\n') + '\n' + '  '.repeat(depth) + n.close;
+  }
+
+  const JSON_SAMPLE = `{
+  "Id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+  "IssuedAt": "2026-11-30T09:15:00Z",
+  "Status": 2,
+  "Customer": { "Name": "Acme BV", "Country": "NL" },
+  "Payer": { "Name": "Acme BV", "Country": "NL" },
+  "Lines": [
+    { "Product": "Bolt M6", "Quantity": 40, "UnitPrice": 0.12 },
+    { "Product": "Assembly", "Quantity": 1, "UnitPrice": 45.00 }
+  ],
+  "Discount": 0,
+  "Note": null
+}
+// System.Text.Json with its defaults: the ServiceLine's Hours are lost (no polymorphism without attributes)`;
+
+  function highlightJson(src) {
+    // One pass over the tokens, so digits inside strings stay strings.
+    const re = /(\/\/[^\n]*)|("[^"]*")(\s*:)?|(-?\d+(?:\.\d+)?|null)/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(src))) {
+      out += esc(src.slice(last, m.index));
+      if (m[1]) out += `<span class="c">${esc(m[1])}</span>`;
+      else if (m[2]) out += m[3] ? `<span class="k">${esc(m[2])}</span>${m[3]}` : `<span class="s">${esc(m[2])}</span>`;
+      else out += `<span class="n">${m[4]}</span>`;
+      last = re.lastIndex;
+    }
+    return out + esc(src.slice(last));
+  }
+
+  // Who reads it
+  function renderReaders(s) {
+    const generic = s.layout === 'Map' && !s.indexed && s.typeIds === 'Never' && s.dateTime === 'Timestamp' && s.guid === 'String' && s.decimal === 'String'
+      && s.compression === 'None' && s.references === 'None' && s.endian === DEFAULTS.endian;
+    const why = [];
+    if (s.indexed) why.push('the indexed schema');
+    if (s.layout !== 'Map') why.push('arrays (no names)');
+    if (s.typeIds !== 'Never') why.push('type ids where needed');
+    if (s.dateTime !== 'Timestamp') why.push('dates as ext 6');
+    if (s.guid !== 'String') why.push('Guids as bytes');
+    if (s.decimal !== 'String') why.push('decimals as ext 1');
+    if (s.compression !== 'None') why.push('LZ4');
+    if (s.references !== 'None') why.push('references');
+    $('readers').innerHTML =
+      `<span class="ok">LsMsgPack and LsMsgPackDebug (.NET)${s.reference ? ': with the schemas in their SchemaStore' : ''}${s.compression !== 'None' ? ', with the same Compression' : ''}</span>`
+      + `<span class="ok"><a href="${DOC}TypeScriptClient.md" target="_blank" rel="noopener">@lsmsgpack/client</a>${s.compression !== 'None' ? ' with @lsmsgpack/client/lz4' : ''}${s.indexed && s.schemaVersion === 'Names' ? ' (the types from its generated models, or from schema v2)' : ''}</span>`
+      + `<span class="${generic ? 'ok' : 'no'}">Any MsgPack library${generic ? ' (Python, JavaScript, Go...)' : ': not with ' + why.join(', ')}</span>`;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  function update() {
+    const eff = effective(state);
+    const cur = estimate(eff);
+    syncOptions(cur);
+    renderGauges(cur);
+    renderChanges(cur);
+    renderWarnings(eff);
+    $('code').innerHTML = highlightCs(buildCode(eff));
+    $('output').innerHTML = state.view === 'json' ? highlightJson(JSON_SAMPLE) : renderPayload(eff);
+    renderReaders(eff);
+    writeHash();
+    document.querySelectorAll('#runtime button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === state.runtime)));
+    document.querySelectorAll('#outView button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === state.view)));
+  }
+
+  // The settings that differ from the defaults, in the URL: a setup can be shared as a link.
+  const HASH_KEYS = ['profile', 'preset', 'runtime'].concat(Object.keys(DEFAULTS));
+  function writeHash() {
+    const parts = [];
+    HASH_KEYS.forEach(k => {
+      const d = k === 'profile' ? 'invoices' : (k === 'preset' ? 'defaults' : (k === 'runtime' ? 'JIT' : DEFAULTS[k]));
+      if (state[k] !== d) parts.push(k + '=' + encodeURIComponent(String(state[k])));
+    });
+    try { history.replaceState(null, '', parts.length ? '#' + parts.join('&') : location.pathname + location.search); } catch (e) { /* file: or sandboxed */ }
+  }
+  function readHash() {
+    const h = (location.hash || '').replace(/^#/, '');
+    if (!h) return;
+    h.split('&').forEach(pair => {
+      const i = pair.indexOf('=');
+      if (i < 0) return;
+      const k = pair.slice(0, i), v = decodeURIComponent(pair.slice(i + 1));
+      if (HASH_KEYS.indexOf(k) < 0) return;
+      const d = k in DEFAULTS ? DEFAULTS[k] : null;
+      if (typeof d === 'boolean') state[k] = v === 'true';
+      else if (k === 'profile' ? PROFILES[v] : (k === 'preset' ? PRESETS[v] : (k === 'runtime' ? (v === 'JIT' || v === 'AOT') : (!OPTION[k].choices || OPTION[k].choices.some(c => c.v === v))))) state[k] = v;
+    });
+  }
+
+  function init() {
+    readHash();
+    const prof = $('profile');
+    Object.keys(PROFILES).forEach(k => prof.add(new Option(PROFILES[k].label, k)));
+    prof.addEventListener('change', () => { state.profile = prof.value; update(); });
+    const pre = $('preset');
+    Object.keys(PRESETS).forEach(k => pre.add(new Option(PRESETS[k].label, k)));
+    pre.addEventListener('change', () => {
+      state.preset = pre.value;
+      Object.assign(state, presetBase());
+      update();
+    });
+    $('runtime').addEventListener('click', ev => { const v = ev.target.dataset && ev.target.dataset.v; if (v) { state.runtime = v; update(); } });
+    $('outView').addEventListener('click', ev => { const v = ev.target.dataset && ev.target.dataset.v; if (v) { state.view = v; update(); } });
+    $('reset').addEventListener('click', () => { state.preset = 'defaults'; pre.value = 'defaults'; Object.assign(state, DEFAULTS); update(); });
+    $('copyCode').addEventListener('click', () => {
+      const text = $('code').textContent;
+      const done = () => { $('copyCode').textContent = 'Copied'; setTimeout(() => { $('copyCode').textContent = 'Copy'; }, 1200); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => {});
+    });
+    prof.value = state.profile;
+    pre.value = state.preset;
+    buildOptions();
+    buildTicks();
+    update();
+  }
+  init();
+})();
+</script>
+</body>
+</html>

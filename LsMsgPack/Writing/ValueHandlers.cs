@@ -997,6 +997,7 @@ namespace LsMsgPack.Writing
       else if (typeof(T) == typeof(bool)) w.Bools(MemoryMarshal.Cast<T, bool>(values));
       else if (typeof(T) == typeof(Guid)) w.Guids(MemoryMarshal.Cast<T, Guid>(values));
       else if (typeof(T) == typeof(decimal)) w.Decimals(MemoryMarshal.Cast<T, decimal>(values), decimalCode);
+      else if (typeof(T) == typeof(DateTime)) w.NativeDateTimes(MemoryMarshal.Cast<T, DateTime>(values));
       else w.Integers(values);
     }
 
@@ -1015,6 +1016,7 @@ namespace LsMsgPack.Writing
       if (typeof(T) == typeof(bool)) return r.ReadBools(MemoryMarshal.Cast<T, bool>(target));
       if (typeof(T) == typeof(Guid)) return r.ReadGuids(MemoryMarshal.Cast<T, Guid>(target));
       if (typeof(T) == typeof(decimal)) return r.ReadDecimals(MemoryMarshal.Cast<T, decimal>(target), decimalCode);
+      if (typeof(T) == typeof(DateTime)) return r.ReadDateTimes(MemoryMarshal.Cast<T, DateTime>(target));
       return r.ReadIntegers(target);
     }
   }

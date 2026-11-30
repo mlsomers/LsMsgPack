@@ -16,12 +16,14 @@ The server decodes with the library itself (the KEEPTRACK build, like MsgPack Ex
 
 ```mermaid
 flowchart LR
-  agent[AI agent<br/>VS Code chat, Claude Code, Visual Studio...] -- MCP stdio --> server[lsmsgpack-mcp<br/>LsMsgPackMcpServer]
+  agent[AI agent<br/>VS Code chat, Claude Code, Visual Studio, Junie...] -- MCP stdio --> server[lsmsgpack-mcp<br/>LsMsgPackMcpServer]
   server -- decode --> lib[LsMsgPackDebug KEEPTRACK<br/>+ ObjectDebugger]
   server -- "TCP 127.0.0.1, token<br/>status / locals / read" --> code[VS Code extension<br/>src/mcpBridge.ts, src/mcp.ts]
   server -- same protocol --> vs[Visual Studio package<br/>McpBridge.cs, DebuggerBridgeHandler.cs]
+  server -- same protocol --> rider[Rider plugin<br/>McpBridge.kt, McpService.kt]
   code -- DAP evaluate --> app1[debugged program]
   vs -- EnvDTE GetExpression --> app2[debugged program]
+  rider -- XDebugger evaluate --> app3[debugged program]
 ```
 
 | File | What it does |
@@ -60,7 +62,7 @@ Requests with another token get `{"error":"Wrong token."}`. Requests longer than
 
 | Method | Params | Result |
 |---|---|---|
-| `status` | | `ide` (`vscode`, `visualstudio`), `name`, `workspaceFolders`, `sessions` (`id`, `name`, `type`, `active`), `frame` (`name`, `source`, `line`, `session`; missing while not paused), `expressions` (`paths` or `any`) |
+| `status` | | `ide` (`vscode`, `visualstudio`, `rider`, `jetbrains` for the other JetBrains IDEs), `name`, `workspaceFolders`, `sessions` (`id`, `name`, `type`, `active`), `frame` (`name`, `source`, `line`, `session`; missing while not paused), `expressions` (`paths` or `any`) |
 | `locals` | `maxVariables` | `frame`, `variables` (`scope`, `name`, `type`, `value`, `evaluateName`), `truncated` |
 | `read` | `expression`, `maxBytes`, `schemaId` | `base64` (or `text`: a string holding the bytes, converted by the server), `description`, `length`, `session`, `warning` |
 
@@ -72,20 +74,21 @@ Requests with another token get `{"error":"Wrong token."}`. Requests longer than
 {"ide":"vscode","name":"Visual Studio Code 1.105.0","pid":1234,"port":51234,"token":"...","workspaceFolders":["/home/me/project"]}
 ```
 
-Files of processes that are gone are skipped by the server and removed by the IDEs. With several IDEs running, the server uses the one whose workspace holds its working directory (`ide` names one: its pid, `vscode` or `visualstudio`).
+Files of processes that are gone are skipped by the server and removed by the IDEs. With several IDEs running, the server uses the one whose workspace holds its working directory (`ide` names one: its pid, `vscode`, `visualstudio` or `rider`). A JetBrains IDE writes one lock file for all its open projects, their folders as `workspaceFolders`.
 
 **What protects the debugged program:**
 
 - The port only listens on the loopback, and only the user can read the lock file (mode 600 on Unix, the user profile on Windows).
 - By default only variable and member paths are evaluated (`isSimplePath` / `SimplePath`: names, `.`, `?.`, `!`, `[number]`, `["key"]`). Property getters still run, as in the Variables view.
-- `lsmsgpack.mcp.allowAnyExpression` (VS Code, application scope so a workspace can't set it) or the Visual Studio options page allows any expression.
-- A stream that can't seek is consumed by reading it: the IDE asks the user in a modal dialog. VS Code shows a cancellable progress notification while an agent reads, and Visual Studio shows it in the status bar.
+- `lsmsgpack.mcp.allowAnyExpression` (VS Code, application scope so a workspace can't set it), the Visual Studio options page or **Settings | Tools | MsgPack Explorer** in Rider (an application setting) allows any expression.
+- A stream that can't seek is consumed by reading it: the IDE asks the user in a modal dialog. VS Code shows a cancellable progress notification while an agent reads, Visual Studio shows it in the status bar, Rider a cancellable background task.
 
-Reading itself is the extension's existing code. In VS Code it's `debugBytes.ts` (`readBytes`: .NET, JavaScript, Python, any debugger's array elements). Visual Studio uses a port of its .NET part to EnvDTE `Debugger.GetExpression`, the base64 chunks halved when the debugger shortens strings.
+Reading itself is the extension's existing code. In VS Code it's `debugBytes.ts` (`readBytes`: .NET, JavaScript, Python, any debugger's array elements). Visual Studio uses a port of its .NET part to EnvDTE `Debugger.GetExpression`, the base64 chunks halved when the debugger shortens strings. The Rider plugin uses its own port (`DotNetReader` over the XDebugger evaluator, the one of View as MsgPack): .NET only, in the session paused in the project focused last. Its `locals` are the children of the selected stack frame (groups such as static members left out).
 
 ## Tests
 
 - `LsMsgPackMcpServerTests` (in the slnf) covers rendering real LsMsgPack payloads in all layouts (inline schema, schema reference with and without the store, type ids, truncated and corrupt data). It also covers the byte text formats and the MCP protocol, plus the debugger tools against `FakeIde` (a TCP server speaking the bridge protocol).
   - `SampleOutput` writes the output for the sample payloads to the folder in `LSMSGPACK_MCP_SAMPLES`, to read it as an agent would.
 - `LsMsgPackVsCode/test/mcpBridge.test.js` covers the bridge (paths, token, lock file). It also starts the .NET server against the TypeScript bridge, the way VS Code starts it.
+- `LsMsgPackRider` (`./gradlew test`): `McpBridgeTest` covers the Kotlin bridge as `mcpBridge.test.js` does and starts the .NET server against it (`build/mcp`), `McpServiceTest` the IDE's bridge in a headless IDE without a debug session (lock file, answers, the settings).
 - The Visual Studio package can't be built on Linux. Its bridge code was compiled against `Microsoft.VisualStudio.SDK` (net472, with the threading analyzers). `McpBridge.cs` was also run against the server with a fake handler.

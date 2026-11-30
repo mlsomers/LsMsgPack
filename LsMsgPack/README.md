@@ -1,6 +1,6 @@
 ﻿# LsMsgPack
 
-LsMsgPack is the MessagePack (MsgPack) serializer to use: a fast serializer for .NET classes, used like the xml and json serializers. It writes and reads your objects directly, without an intermediate item tree. On the invoices of the benchmark it writes and reads about 4.5-5.5x as fast as System.Text.Json, with 35-47% smaller payloads.
+LsMsgPack is the MessagePack (MsgPack) serializer to use: a fast serializer for .NET classes, used like the xml and json serializers. It writes and reads your objects directly, without an intermediate item tree. On the invoices of the benchmark it writes and reads about 5-6.5x as fast as System.Text.Json, with 35-47% smaller payloads.
 
 To look inside MsgPack data (an item tree, validation), use [LsMsgPackDebug](https://www.nuget.org/packages/LsMsgPackDebug) instead.
 
@@ -47,6 +47,8 @@ To exchange data with other MsgPack libraries, start from a preset:
 LsMsgPackSerializer serializer = new LsMsgPackSerializer(LsMsgPackPresets.MessagePackCSharp()); // or Nerdbank(), Generic()
 ```
 
+The [configurator](http://infotopie.nl/LsMsgPack/configurator.html) shows what each option costs and gives (payload size and speed against JSON, what is written) and writes the options for your choice.
+
 ## Source generator (NativeAOT, Blazor, trimming)
 
 The package includes a source generator that writes the plans of your classes at compile time: it works where code can't be generated at runtime (NativeAOT, WebAssembly AOT, iOS), keeps your classes when trimming, and is faster (on WebAssembly AOT 7-8x writing, 3x reading). The data stays the same.
@@ -76,6 +78,7 @@ options.TypeGuard = new AllowedTypesGuard().AllowAssemblyOf(typeof(IShape));
 - [Wire formats, the indexed schema and polymorphism](https://github.com/mlsomers/LsMsgPack/blob/master/docs/schema.md)
 - [Compatibility with other MsgPack libraries](https://github.com/mlsomers/LsMsgPack/blob/master/docs/Compatibility.md)
 - [LsMsgPack vs MessagePack-CSharp vs Nerdbank.MessagePack](https://github.com/mlsomers/LsMsgPack/blob/master/docs/Comparison.md): benchmarks, and when to pick which
+- [Configurator](http://infotopie.nl/LsMsgPack/configurator.html): the options with their cost and gain, and the code; [savings calculator](http://infotopie.nl/LsMsgPack/cloud-savings.html): what the smaller payloads save in cloud traffic
 - [Security](https://github.com/mlsomers/LsMsgPack/blob/master/docs/security.md)
 - [Streaming](https://github.com/mlsomers/LsMsgPack/blob/master/docs/Streaming.md): `MsgPackStreamWriter` and `MsgPackStreamReader`, values one after another, arrays and maps of unknown length, an index at the end of the stream to go to any table or row
 - [Converters](https://github.com/mlsomers/LsMsgPack/blob/master/docs/Converters.md): write a type as another type (value objects, types of other libraries, other formats for built-in types)
