@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.11.24
 
 - The toolbar has a **File** menu (Open from clipboard, Open from file, Save, Copy hex, Copy base64) and a **View** menu (Ignore errors, LsMsgPack extensions, Objects, Display limit, Endian) instead of a button or list for each.
 - **MsgPack: Explore Bytes from Clipboard** is also in the **...** menu of the editor title bar.
