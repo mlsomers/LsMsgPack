@@ -406,43 +406,32 @@ namespace LsMsgPack.IO
         if (length <= MaxAsciiLoopLength && Ascii(value))
           return;
 #if NET8_0_OR_GREATER
-        if (length > MaxAsciiLoopLength && length <= MaxVectorAscii && Vector128.IsHardwareAccelerated && (length <= 31 ? VectorAscii(value, length) : LongerVectorAscii(value, length)))
-          return;
-#endif
-
-        int reserved = StringHeaderSize(length);
-#if NET8_0_OR_GREATER
-        int ascii = 0; // the chars before the first one that is not ASCII, written where the one pass below writes them
+        int ascii = 0;
         if (length > MaxAsciiLoopLength)
         {
-          Ensure(reserved + length);
-          if (System.Text.Ascii.FromUtf16(value.AsSpan(), new Span<byte>(Buf, Pos + reserved, length), out ascii) == System.Buffers.OperationStatus.Done) // vectorized, without the cost of the encoder's calls
+          if (length <= MaxVectorAscii && Vector128.IsHardwareAccelerated)
           {
-            StringHeader(length);
-            Pos += length;
-            return;
+            ascii = length <= 31 ? VectorAscii(value, length) : LongerVectorAscii(value, length);
+            if (ascii == length)
+              return;
+            // not Ascii.FromUtf16 for the exact prefix: it checks the chars again (15-24 ns, no short path), the encoder takes ASCII chars as fast
+          }
+          else
+          {
+            int reserved = StringHeaderSize(length);
+            Ensure(reserved + length);
+            if (System.Text.Ascii.FromUtf16(value.AsSpan(), new Span<byte>(Buf, Pos + reserved, length), out ascii) == System.Buffers.OperationStatus.Done) // vectorized, without the cost of the encoder's calls
+            {
+              StringHeader(length);
+              Pos += length;
+              return;
+            }
           }
         }
-#endif
-
-        // One pass: UTF-8 has at least one byte per char, so the header is reserved for that many bytes and moved when the string turns out longer (only non-ASCII text near a boundary)
-#if NET8_0_OR_GREATER
-        if (Pos + encoding.GetMaxByteCount(length) + 5 > Buf.Length)
-          Grow(encoding.GetMaxByteCount(length) + 5, reserved + ascii); // keeping the ASCII chars written after the position
-        int at = Pos + reserved + ascii; // from the first char that is not ASCII: no surrogate pair is split there, the same bytes as encoding it all
-        int count = ascii + encoding.GetBytes(value.AsSpan(ascii), new Span<byte>(Buf, at, Buf.Length - at));
-#elif NETSTANDARD2_1_OR_GREATER || NET5_0_OR_GREATER
-        Ensure(encoding.GetMaxByteCount(length) + 5);
-        int count = encoding.GetBytes(value.AsSpan(), new Span<byte>(Buf, Pos + reserved, Buf.Length - Pos - reserved));
+        OnePass(value, ascii, encoding);
 #else
-        Ensure(encoding.GetMaxByteCount(length) + 5);
-        int count = encoding.GetBytes(value, 0, length, Buf, Pos + reserved);
+        OnePass(value, 0, encoding);
 #endif
-        int needed = StringHeaderSize(count);
-        if (needed != reserved)
-          Buffer.BlockCopy(Buf, Pos + reserved, Buf, Pos + needed, count);
-        StringHeader(count);
-        Pos += count;
         return;
       }
 
@@ -450,6 +439,34 @@ namespace LsMsgPack.IO
       Ensure(byteCount + 5);
       StringHeader(byteCount);
       Pos += encoding.GetBytes(value, 0, length, Buf, Pos);
+    }
+
+    /// <summary>
+    /// A string of at most <see cref="MaxOnePassLength"/> chars in one pass: UTF-8 has at least one byte per char, so the header is reserved for that many bytes and moved when the string turns out longer
+    /// (only non-ASCII text near a boundary). Not in <see cref="String"/>, which stays small for ASCII text.
+    /// </summary>
+    /// <param name="ascii">The ASCII chars at the start that were already written after the reserved header (net8.0)</param>
+    private void OnePass(string value, int ascii, Encoding encoding)
+    {
+      int length = value.Length;
+      int reserved = StringHeaderSize(length);
+#if NET8_0_OR_GREATER
+      if (Pos + encoding.GetMaxByteCount(length) + 5 > Buf.Length)
+        Grow(encoding.GetMaxByteCount(length) + 5, reserved + ascii); // keeping the ASCII chars written after the position
+      int at = Pos + reserved + ascii; // from the first char that is not ASCII: no surrogate pair is split there, the same bytes as encoding it all
+      int count = ascii + encoding.GetBytes(value.AsSpan(ascii), new Span<byte>(Buf, at, Buf.Length - at));
+#elif NETSTANDARD2_1_OR_GREATER || NET5_0_OR_GREATER
+      Ensure(encoding.GetMaxByteCount(length) + 5);
+      int count = encoding.GetBytes(value.AsSpan(), new Span<byte>(Buf, Pos + reserved, Buf.Length - Pos - reserved));
+#else
+      Ensure(encoding.GetMaxByteCount(length) + 5);
+      int count = encoding.GetBytes(value, 0, length, Buf, Pos + reserved);
+#endif
+      int needed = StringHeaderSize(count);
+      if (needed != reserved)
+        Buffer.BlockCopy(Buf, Pos + reserved, Buf, Pos + needed, count);
+      StringHeader(count);
+      Pos += count;
     }
 
     /// <summary>
@@ -545,7 +562,8 @@ namespace LsMsgPack.IO
     /// <see cref="Ascii"/> for 9 to 31 chars (a fixstr): two (overlapping) blocks of 8 or 16 chars, each checked and narrowed at once
     /// (9-16 chars 14.6 -> 4.3 ns, 17-31 chars 19 -> 5.3 ns against <c>Ascii.FromUtf16</c>, which has no short path).
     /// </summary>
-    private bool VectorAscii(string value, int length)
+    /// <returns><paramref name="length"/> when written, otherwise 0 (nothing written: the caller encodes the string)</returns>
+    private int VectorAscii(string value, int length)
     {
       ref ushort chars = ref Unsafe.As<char, ushort>(ref MemoryMarshal.GetReference(value.AsSpan()));
       Vector128<ushort> notAscii = Vector128.Create((ushort)0xFF80);
@@ -554,7 +572,7 @@ namespace LsMsgPack.IO
         Vector128<ushort> first = Vector128.LoadUnsafe(ref chars);
         Vector128<ushort> last = Vector128.LoadUnsafe(ref chars, (nuint)(length - 8));
         if (((first | last) & notAscii) != Vector128<ushort>.Zero)
-          return false;
+          return 0;
         Ensure(length + 1);
         ref byte header = ref Buf[Pos];
         Vector128<ulong> both = Vector128.Narrow(first, last).AsUInt64();
@@ -569,7 +587,7 @@ namespace LsMsgPack.IO
         Vector128<ushort> c = Vector128.LoadUnsafe(ref chars, (nuint)(length - 16));
         Vector128<ushort> d = Vector128.LoadUnsafe(ref chars, (nuint)(length - 8));
         if (((a | b | c | d) & notAscii) != Vector128<ushort>.Zero)
-          return false;
+          return 0;
         Ensure(length + 1);
         ref byte header = ref Buf[Pos];
         Vector128.Narrow(a, b).StoreUnsafe(ref Unsafe.Add(ref header, 1));
@@ -577,37 +595,39 @@ namespace LsMsgPack.IO
         header = (byte)(0xA0 | length);
       }
       Pos += length + 1;
-      return true;
+      return length;
     }
 
     /// <summary>
     /// <see cref="Ascii"/> for 32 to <see cref="MaxVectorAscii"/> chars (a str 8): blocks of 16 chars, each checked and narrowed at once, the last one overlapping
     /// (32-64 chars 24 -> 8 ns, 65-100 chars 25 -> 13 ns, 100-255 chars 30 -> 20 ns against <c>Ascii.FromUtf16</c>).
     /// </summary>
-    private bool LongerVectorAscii(string value, int length)
+    /// <returns><paramref name="length"/> when written, otherwise the number of ASCII chars written after the header's 2 bytes, a multiple of 16 (the caller encodes the rest)</returns>
+    private int LongerVectorAscii(string value, int length)
     {
       Ensure(length + 2);
       ref ushort chars = ref Unsafe.As<char, ushort>(ref MemoryMarshal.GetReference(value.AsSpan()));
       Vector128<ushort> notAscii = Vector128.Create((ushort)0xFF80);
       ref byte header = ref Buf[Pos];
       ref byte bytes = ref Unsafe.Add(ref header, 2);
-      for (int t = 0; t < length - 16; t += 16) // written as checked: nothing counts until the position moves
+      int t = 0;
+      for (; t < length - 16; t += 16) // written as checked: nothing counts until the position moves
       {
         Vector128<ushort> a = Vector128.LoadUnsafe(ref chars, (nuint)t);
         Vector128<ushort> b = Vector128.LoadUnsafe(ref chars, (nuint)(t + 8));
         if (((a | b) & notAscii) != Vector128<ushort>.Zero)
-          return false;
+          return t;
         Vector128.Narrow(a, b).StoreUnsafe(ref bytes, (nuint)t);
       }
       Vector128<ushort> lastA = Vector128.LoadUnsafe(ref chars, (nuint)(length - 16));
       Vector128<ushort> lastB = Vector128.LoadUnsafe(ref chars, (nuint)(length - 8));
       if (((lastA | lastB) & notAscii) != Vector128<ushort>.Zero)
-        return false;
+        return t; // the chars before t were checked and written
       Vector128.Narrow(lastA, lastB).StoreUnsafe(ref bytes, (nuint)(length - 16));
       header = 0xD9;
       Unsafe.Add(ref header, 1) = (byte)length;
       Pos += length + 2;
-      return true;
+      return length;
     }
 
     /// <summary>
