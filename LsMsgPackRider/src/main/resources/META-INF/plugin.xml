@@ -3,13 +3,23 @@
   <name>MsgPack Explorer (LsMsgPack)</name>
   <vendor url="https://github.com/mlsomers/LsMsgPack">mlsomers</vendor>
   <description><![CDATA[
-    Inspect MsgPack data of the debugged program (View as MsgPack in the Variables and Watches, or in the editor), in <code>.msgpack</code> files, from the clipboard and in selected text: the item tree, a hex view with the type and length bytes marked,
-    the properties of each item, validation issues, and the objects of data written with the indexed schema or type ids of
-    <a href="https://github.com/mlsomers/LsMsgPack">LsMsgPack</a> (or maps with names as keys).
-    <p>The explorer of the VS Code extension and the cross-platform MsgPack Explorer, with the same backend (LsMsgPack.Inspector).
-    It runs on the .NET runtime Rider brings, or the <code>dotnet</code> on the PATH in other IDEs.</p>
-    <p>AI agents (Claude Code, Junie, the AI Assistant...) read MsgPack through the MCP server <code>lsmsgpack-mcp</code> that comes with it, also the bytes of variables
-    of the paused program (Tools | MsgPack Explorer | Copy MCP Server Configuration).</p>
+    <p>Explore MsgPack data in the IDE: the bytes of variables of the .NET program you are debugging, <code>.msgpack</code> files,
+    any other file, the clipboard and selected text.</p>
+    <ul>
+      <li><b>View as MsgPack</b> on a <code>byte[]</code>, <code>Stream</code>, <code>List&lt;byte&gt;</code>, <code>Memory&lt;byte&gt;</code>,
+      HTTP content or base64 string in the debugger's Variables, Watches and hover popups, or on an expression in the editor</li>
+      <li>the item tree with each value, its type and role (key/value)</li>
+      <li>a hex view with the type and length bytes marked and the selected item's bytes highlighted</li>
+      <li>the properties of each item and the issues of the encoding (and the bytes another encoding would have saved)</li>
+      <li>the objects the data was written from: with the indexed schema or type ids of
+      <a href="https://github.com/mlsomers/LsMsgPack">LsMsgPack</a>, or maps with names as keys</li>
+      <li>a search through the items' text</li>
+    </ul>
+    <p>The same explorer as the VS Code extension and the cross-platform MsgPack Explorer, with the same backend (LsMsgPack.Inspector).
+    It runs on the .NET runtime Rider brings; other JetBrains IDEs need .NET 8 or later (<code>dotnet</code> on the PATH, or set in
+    Settings | Tools | MsgPack Explorer).</p>
+    <p>AI agents (Claude Code, Junie, AI Assistant, ...) read MsgPack through the MCP server <code>lsmsgpack-mcp</code> that comes with the plugin,
+    also the bytes of variables of the paused program: Tools | MsgPack Explorer | Copy MCP Server Configuration.</p>
   ]]></description>
 
   <depends>com.intellij.modules.platform</depends>
