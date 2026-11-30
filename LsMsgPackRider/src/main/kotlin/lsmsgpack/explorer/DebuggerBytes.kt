@@ -19,9 +19,11 @@ import com.intellij.ui.awt.RelativePoint
 import com.intellij.xdebugger.XDebugSession
 import com.intellij.xdebugger.XDebuggerManager
 import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
+import com.intellij.xdebugger.frame.XCompositeNode
 import com.intellij.xdebugger.frame.XDebuggerTreeNodeHyperlink
 import com.intellij.xdebugger.frame.XFullValueEvaluator
 import com.intellij.xdebugger.frame.XValue
+import com.intellij.xdebugger.frame.XValueChildrenList
 import com.intellij.xdebugger.frame.XValueNode
 import com.intellij.xdebugger.frame.XValuePlace
 import com.intellij.xdebugger.frame.presentation.XValuePresentation
@@ -45,13 +47,28 @@ private val Log = logger<XDebuggerAccess>()
  * The debugger is called on the UI thread (Rider's protocol models live there), the reader waits on its background thread.
  */
 class XDebuggerAccess(private val session: XDebugSession, private val isCancelled: () -> Boolean) : DebugAccess {
-  override fun evaluate(expression: String, full: Boolean): String {
-    val future = CompletableFuture<String>()
-    ApplicationManager.getApplication().invokeLater({
+  /** What the debugger shows of a value: the type, the text (the full value of a long string when asked) and whether it has children. */
+  private class Shown(val type: String?, val text: String, val hasChildren: Boolean)
+
+  override fun evaluate(expression: String, full: Boolean): String = await(evaluated(expression, full), expression).text
+
+  override fun evaluateNode(expression: String): DebugNode {
+    val value = CompletableFuture<XValue>()
+    val shown = evaluated(expression, true, value)
+    return node(await(shown, expression), expression, value.getNow(null))
+  }
+
+  private fun evaluated(expression: String, full: Boolean, result: CompletableFuture<XValue>? = null): CompletableFuture<Shown> {
+    val future = CompletableFuture<Shown>()
+    later {
       try {
         val evaluator: XDebuggerEvaluator = session.currentStackFrame?.evaluator ?: throw DebugException("The program is not paused (no stack frame to evaluate in).")
         evaluator.evaluate(expression, object : XDebuggerEvaluator.XEvaluationCallback {
-          override fun evaluated(result: XValue) = textOf(result, full, future)
+          override fun evaluated(value: XValue) {
+            result?.complete(value)
+            present(value, full, future)
+          }
+
           override fun errorOccurred(errorMessage: String) {
             future.completeExceptionally(DebugException(errorMessage))
           }
@@ -59,41 +76,103 @@ class XDebuggerAccess(private val session: XDebugSession, private val isCancelle
       } catch (e: Exception) {
         future.completeExceptionally(e)
       }
-    }, ModalityState.any())
-    return await(future, expression)
+    }
+    return future
   }
 
-  /** The text the debugger shows of [value] (a node of the Variables or Watches), the full value of a long string. */
-  fun shown(value: XValue): String {
-    val future = CompletableFuture<String>()
+  /** [value] (a node of the Variables or Watches) as the reader sees it: its text (the full value of a long string), type and children. */
+  fun node(value: XValue, name: String): DebugNode = node(await(shownOf(value, true), "the shown value"), name, value)
+
+  private fun node(shown: Shown, name: String, value: XValue?): DebugNode = DebugNode(name, shown.text, shown.type, shown.hasChildren && value != null, value)
+
+  private fun shownOf(value: XValue, full: Boolean): CompletableFuture<Shown> {
+    val future = CompletableFuture<Shown>()
     later {
       try {
-        textOf(value, true, future)
+        present(value, full, future)
       } catch (e: Exception) {
         future.completeExceptionally(e)
       }
     }
-    return await(future, "the shown value")
+    return future
+  }
+
+  /**
+   * The children of a node, as the Variables show them when it is expanded: pages are loaded while there are fewer than [max]
+   * (the "N more" of the tree), then their presentations, all at once (Rider computes them on its backend).
+   */
+  override fun children(node: DebugNode, max: Int): List<DebugNode> {
+    val parent = node.handle as? XValue ?: return emptyList()
+    val values = ArrayList<Pair<String, XValue>>()
+    val future = CompletableFuture<List<Pair<String, XValue>>>()
+    fun done() {
+      synchronized(values) { future.complete(ArrayList(values)) }
+    }
+    later {
+      try {
+        parent.computeChildren(object : XCompositeNode {
+          override fun addChildren(children: XValueChildrenList, last: Boolean) {
+            synchronized(values) {
+              for (i in 0 until children.size())
+                values.add(children.getName(i) to children.getValue(i))
+            }
+            if (last)
+              done()
+          }
+
+          @Deprecated("Deprecated in the platform")
+          override fun tooManyChildren(remaining: Int) {
+            done()
+          }
+
+          override fun tooManyChildren(remaining: Int, addNextChildren: Runnable) {
+            if (synchronized(values) { values.size } < max && !isCancelled())
+              later { addNextChildren.run() }
+            else
+              done()
+          }
+
+          override fun setAlreadySorted(alreadySorted: Boolean) {}
+
+          override fun setErrorMessage(errorMessage: String) {
+            future.completeExceptionally(DebugException(errorMessage))
+          }
+
+          override fun setErrorMessage(errorMessage: String, link: XDebuggerTreeNodeHyperlink?) {
+            future.completeExceptionally(DebugException(errorMessage))
+          }
+
+          override fun setMessage(message: String, icon: Icon?, attributes: SimpleTextAttributes, link: XDebuggerTreeNodeHyperlink?) {}
+
+          override fun isObsolete(): Boolean = future.isDone || isCancelled()
+        })
+      } catch (e: Exception) {
+        future.completeExceptionally(e)
+      }
+    }
+    val children = await(future, "the elements of ${node.name}")
+    val shown = children.map { (_, value) -> shownOf(value, false) }
+    return children.mapIndexed { i, (name, value) -> node(await(shown[i], "element $name of ${node.name}"), name, value) }
   }
 
   /** What the debugger shows of a value: its presentation's text, or the full value of a long string when [full] (the "View" link of the debugger). */
-  private fun textOf(value: XValue, full: Boolean, future: CompletableFuture<String>) {
+  private fun present(value: XValue, full: Boolean, future: CompletableFuture<Shown>) {
     var fullValue: XFullValueEvaluator? = null
-    var shown: String? = null
+    var shown: Shown? = null
     fun finish() {
-      val text = shown ?: return
+      val presented = shown ?: return
       val evaluator = fullValue
-      if (!full || evaluator == null || looksComplete(text)) {
-        future.complete(text)
+      if (!full || evaluator == null || looksComplete(presented.text)) {
+        future.complete(presented)
         return
       }
       evaluator.startEvaluation(object : XFullValueEvaluator.XFullValueEvaluationCallback {
         override fun evaluated(fullValue: String) {
-          future.complete(fullValue)
+          future.complete(Shown(presented.type, fullValue, presented.hasChildren))
         }
 
         override fun errorOccurred(errorMessage: String) {
-          future.complete(text) // the shortened text: the chunks get smaller
+          future.complete(presented) // the shortened text: the chunks get smaller
         }
 
         override fun isObsolete(): Boolean = future.isDone
@@ -101,12 +180,17 @@ class XDebuggerAccess(private val session: XDebugSession, private val isCancelle
     }
     value.computePresentation(object : XValueNode {
       override fun setPresentation(icon: Icon?, type: String?, value: String, hasChildren: Boolean) {
-        shown = value
+        if (isPlaceholder(value))
+          return
+        shown = Shown(type, value, hasChildren)
         later { finish() }
       }
 
       override fun setPresentation(icon: Icon?, presentation: XValuePresentation, hasChildren: Boolean) {
-        shown = XValuePresentationUtil.computeValueText(presentation)
+        val text = XValuePresentationUtil.computeValueText(presentation)
+        if (isPlaceholder(text))
+          return
+        shown = Shown(presentation.type, text, hasChildren)
         // The full value evaluator may come right after the presentation
         later { finish() }
       }
@@ -119,17 +203,18 @@ class XDebuggerAccess(private val session: XDebugSession, private val isCancelle
     }, XValuePlace.TREE)
   }
 
-  /** A string with both of its quotes (and no "..." of a shortened one), or no string. */
+  /** A string with both of its quotes (C#, JavaScript, Python; no "..." of a shortened one), or no string. */
   private fun looksComplete(text: String): Boolean {
-    val t = text.trim()
-    if (!t.startsWith("\"") && !t.startsWith("@\""))
+    val t = text.trim().removePrefix("@")
+    val quote = t.firstOrNull()
+    if (quote != '"' && quote != '\'' && quote != '`')
       return !t.endsWith("...") && !t.endsWith("…")
-    return t.length >= 2 && t.endsWith("\"")
+    return t.length >= 2 && t.endsWith(quote)
   }
 
   private fun later(run: () -> Unit) = ApplicationManager.getApplication().invokeLater(run, ModalityState.any())
 
-  private fun await(future: CompletableFuture<String>, expression: String): String {
+  private fun <T> await(future: CompletableFuture<T>, expression: String): T {
     val until = System.currentTimeMillis() + EvaluationTimeout
     while (true) {
       if (isCancelled())
@@ -146,8 +231,11 @@ class XDebuggerAccess(private val session: XDebugSession, private val isCancelle
     }
   }
 
-  private companion object {
-    const val EvaluationTimeout = 60_000L
+  companion object {
+    private const val EvaluationTimeout = 60_000L
+
+    /** The text a debugger shows until it has computed the value (Rider) */
+    fun isPlaceholder(text: String): Boolean = text.startsWith("Collecting data") || text.startsWith("Evaluating")
   }
 }
 
@@ -165,42 +253,43 @@ object DebuggerBytes {
   }
 
   /**
+   * The language the session's debugger evaluates: of the selected frame's source file, the debugger's editors, then the debug process
+   * (its class and base classes: NodeChromeDebugProcess, ChromeDebugProcess, JavaScriptDebugProcess).
+   */
+  fun languageOf(session: XDebugSession): DebugLanguage {
+    val names = ArrayList<String?>()
+    names.add(session.currentStackFrame?.sourcePosition?.file?.fileType?.name)
+    names.add(runCatching { session.debugProcess.editorsProvider.fileType.name }.getOrNull())
+    var type: Class<*>? = session.debugProcess.javaClass
+    while (type != null && type != Any::class.java) {
+      names.add(type.simpleName)
+      type = type.superclass
+    }
+    return DebugLanguage.of(names)
+  }
+
+  /**
    * @param expression evaluated in the selected stack frame
-   * @param shown the value of a node of the debugger (a variable without an expression, or when evaluating fails): the text it shows may hold the bytes
+   * @param shown the value of a node of the debugger (a variable without an expression, or when evaluating fails): its elements, or the text it
+   * shows, may hold the bytes
    */
   fun read(project: Project, session: XDebugSession, expression: String?, shown: XValue?) {
     val title = expression ?: "value"
+    val language = languageOf(session)
     object : Task.Backgroundable(project, "Reading $title as MsgPack", true) {
       private var result: ReadResult? = null
       private var error: String? = null
 
       override fun run(indicator: ProgressIndicator) {
         val options = readOptions(project, indicator, ExplorerSettings.getInstance().state.maxBytes) { message -> confirm(project, message) }
-        val errors = ArrayList<String>()
         val access = XDebuggerAccess(session) { indicator.isCanceled }
-        if (expression != null) {
-          try {
-            result = DotNetReader(access, expression, options).read()
-            return
-          } catch (_: CancelledException) {
-            return
-          } catch (e: Exception) {
-            Log.info("Reading $expression as MsgPack: ${e.message}")
-            errors.add((if (e is ExecutionException) e.cause else e)?.message ?: e.toString())
-          }
+        try {
+          result = DebugBytes.read(access, language, expression, options, shown?.let { access.node(it, title) })
+        } catch (_: CancelledException) {
+        } catch (e: Exception) {
+          Log.info("Reading $title as MsgPack ($language): ${e.message}")
+          error = DebugBytes.messageOf(e)
         }
-        // A string the debugger shows (base64, hex, b'...'), as in the other debuggers of the VS Code extension
-        if (shown != null) {
-          try {
-            result = ReadResult(options.parseText(DotNetReader.unquote(access.shown(shown))), "text")
-            return
-          } catch (_: CancelledException) {
-            return
-          } catch (e: Exception) {
-            errors.add((if (e is ExecutionException) e.cause else e)?.message ?: e.toString())
-          }
-        }
-        error = if (errors.isEmpty()) "Nothing to read." else errors.joinToString("\n")
       }
 
       override fun onSuccess() {
@@ -229,11 +318,17 @@ object DebuggerBytes {
 
   /**
    * A type the reader reads without asking (no strings: most are not bytes, no streams other than MemoryStream: reading may consume them),
-   * as the debugger shows it: byte[], System.Byte[], Memory<byte>, System.ReadOnlyMemory<System.Byte>...
+   * as the debugger shows it: byte[], System.Byte[], Memory<byte>, System.ReadOnlyMemory<System.Byte>... (also Java's byte[] for other languages);
+   * Uint8Array(16), Buffer, ArrayBuffer... in JavaScript; bytes, bytearray, memoryview, BytesIO in Python.
    */
-  fun isByteType(type: String?): Boolean {
+  fun isByteType(type: String?, language: DebugLanguage = DebugLanguage.DotNet): Boolean {
     if (type.isNullOrBlank())
       return false
+    when (language) {
+      DebugLanguage.JavaScript -> return leadingName(type) in JavaScriptTypes
+      DebugLanguage.Python -> return leadingName(type) in PythonTypes
+      else -> {}
+    }
     val t = type.replace(" ", "").replace("System.", "").lowercase().removePrefix("{").removeSuffix("}") // Rider: {ReadDifferences}
     if (ByteArray.matches(t))
       return true
@@ -248,6 +343,14 @@ object DebuggerBytes {
   private val ByteCollections = setOf("memory", "readonlymemory", "arraysegment", "list", "immutablearray", "readonlysequence", "ienumerable",
     "ireadonlylist", "ilist", "icollection", "ireadonlycollection")
   private val ByteTypes = setOf("memorystream", "httpcontent", "bytearraycontent", "readonlymemorycontent", "httpresponsemessage")
+  private val JavaScriptTypes = setOf("uint8array", "uint8clampedarray", "int8array", "buffer", "arraybuffer", "sharedarraybuffer", "dataview")
+  private val PythonTypes = setOf("bytes", "bytearray", "memoryview", "bytesio")
+
+  /** The name a type or a value's text starts with, without its namespace: Uint8Array for "Uint8Array(16) [1, 2, ...]", BytesIO for "io.BytesIO" */
+  private fun leadingName(type: String): String =
+    LeadingName.find(type.trim().removePrefix("{"))?.value?.substringAfterLast('.')?.lowercase() ?: ""
+
+  private val LeadingName = Regex("""^[A-Za-z_$][\w$.]*""")
 
   /** How the reader reads in a background task: the chunk size of the settings, progress and cancelling in [indicator], strings parsed by the inspector. */
   fun readOptions(project: Project, indicator: ProgressIndicator, maxBytes: Int, confirmConsume: (String) -> Boolean): ReadOptions = ReadOptions(
@@ -292,15 +395,17 @@ class ViewVariableAction : XDebuggerTreeBackendOnlyActionBase() {
 /**
  * The "View as MsgPack" link after the value of a byte[] (and the other types of [DebuggerBytes.isByteType]) in the Variables and Watches.
  * A node shows one link, of the first provider that returns one: this one goes first (order="first") and, when another provider has a link
- * for the value, shows a menu with both on that link. Not in Rider: its .NET values get their links from [RiderMsgPackLinkProvider].
+ * for the value, shows a menu with both on that link. Not for Rider's .NET values: they get their links from [RiderMsgPackLinkProvider].
  */
 class MsgPackNodeLinkProvider : XDebuggerNodeLinkActionProvider {
   override suspend fun CoroutineScope.provideHyperlink(project: Project, node: XValueNodeImpl): XDebuggerTreeNodeHyperlink? {
-    if (MsgPackLink.inRider)
+    val session = XDebuggerManager.getInstance(project).currentSession
+    val language = session?.let { DebuggerBytes.languageOf(it) } ?: DebugLanguage.Other
+    if (MsgPackLink.inRider && language == DebugLanguage.DotNet)
       return null
     val presentation = node.valuePresentation ?: return null
     val shown = SimpleColoredText().also { XValueNodeImpl.buildText(presentation, it, false) }.toString()
-    if (!DebuggerBytes.isByteType(presentation.type) && !DebuggerBytes.isByteType(shown) && !DebuggerBytes.isByteType(node.rawValue))
+    if (!DebuggerBytes.isByteType(presentation.type, language) && !DebuggerBytes.isByteType(shown, language) && !DebuggerBytes.isByteType(node.rawValue, language))
       return null
     val name = node.name ?: return null
     return MsgPackLink.create(project, node.valueContainer, name, otherLink(project, node))
@@ -385,7 +490,7 @@ class ViewAtCursorAction : DumbAwareAction() {
       if (caret.line >= document.lineCount)
         return@run null
       val line = document.getText(com.intellij.openapi.util.TextRange(document.getLineStartOffset(caret.line), document.getLineEndOffset(caret.line)))
-      DotNetReader.expressionAt(line, caret.column)
+      DebugBytes.expressionAt(line, caret.column)
     }
     if (expression == null) {
       Messages.showInfoMessage(project, "Put the caret on a variable or select an expression.", "MsgPack Explorer")
@@ -413,7 +518,8 @@ class InspectExpressionAction : DumbAwareAction() {
     }
     val initial = e.getData(CommonDataKeys.EDITOR)?.selectionModel?.selectedText?.trim()
     val expression = Messages.showInputDialog(project,
-      "An expression of the paused program: byte[], Stream, List<byte>, Memory<byte>, HttpContent, or a string holding the bytes (base64, hex)",
+      "An expression of the paused program: byte[], Stream, List<byte>, Memory<byte>, HttpContent (.NET); Uint8Array, Buffer, ArrayBuffer (JavaScript); " +
+        "bytes, bytearray, BytesIO (Python); an array of bytes in any language, or a string holding the bytes (base64, hex)",
       "Inspect Expression as MsgPack", null, initial, null)?.trim()
     if (expression.isNullOrEmpty())
       return

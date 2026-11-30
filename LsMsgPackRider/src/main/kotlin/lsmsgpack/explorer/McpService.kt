@@ -172,8 +172,11 @@ private class DebuggerHandler : BridgeHandler {
     if (!settings.mcpAllowAnyExpression && !BridgeServer.isSimplePath(request.expression))
       throw IllegalArgumentException("Only variable and member paths are read for AI agents (e.g. buffer, this._payload, items[2].Data), not \"${request.expression}\". " +
         "Settings | Tools | MsgPack Explorer allows any expression.")
+    val (session, language) = onEdt { pausedSession(projects())?.let { it to DebuggerBytes.languageOf(it) } }
+      ?: throw IllegalStateException("The program is not paused: pause it (e.g. at a breakpoint) first.")
+    if (request.schemaId != null && language != DebugLanguage.DotNet)
+      throw IllegalArgumentException("A SchemaStore can only be read from a .NET program.")
     val expression = request.schemaId?.let { BridgeServer.schemaExpression(request.expression, it) } ?: request.expression
-    val session = onEdt { pausedSession(projects()) } ?: throw IllegalStateException("The program is not paused: pause it (e.g. at a breakpoint) first.")
     val maxBytes = minOf(request.maxBytes ?: Int.MAX_VALUE, settings.maxBytes)
 
     val future = CompletableFuture<ReadResult>()
@@ -185,7 +188,7 @@ private class DebuggerHandler : BridgeHandler {
             DebuggerBytes.confirm(project, "An AI agent (MCP) asks to read ${request.expression}. $message")
           }
           try {
-            future.complete(DotNetReader(XDebuggerAccess(session) { indicator.isCanceled }, expression, options).read())
+            future.complete(DebugBytes.read(XDebuggerAccess(session) { indicator.isCanceled }, language, expression, options))
           } catch (_: CancelledException) {
             future.completeExceptionally(DebugException("The user cancelled reading the value."))
           } catch (e: Exception) {
@@ -288,13 +291,13 @@ private class DebuggerHandler : BridgeHandler {
     val future = CompletableFuture<Pair<String?, String>>()
     value.computePresentation(object : XValueNode {
       override fun setPresentation(icon: Icon?, type: String?, value: String, hasChildren: Boolean) {
-        if (!isPlaceholder(value))
+        if (!XDebuggerAccess.isPlaceholder(value))
           future.complete(type to value)
       }
 
       override fun setPresentation(icon: Icon?, presentation: XValuePresentation, hasChildren: Boolean) {
         val text = XValuePresentationUtil.computeValueText(presentation)
-        if (!isPlaceholder(text))
+        if (!XDebuggerAccess.isPlaceholder(text))
           future.complete(presentation.type to text)
       }
 
@@ -304,8 +307,6 @@ private class DebuggerHandler : BridgeHandler {
     }, XValuePlace.TREE)
     return future
   }
-
-  private fun isPlaceholder(text: String): Boolean = text.startsWith("Collecting data") || text.startsWith("Evaluating")
 
   private companion object {
     const val ChildrenTimeout = 15_000L

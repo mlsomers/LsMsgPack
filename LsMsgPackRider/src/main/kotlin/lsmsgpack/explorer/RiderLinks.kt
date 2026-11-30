@@ -21,7 +21,7 @@ class RiderMsgPackLinkProvider : RiderDebuggerLinkProvider {
     // The runtime type, e.g. System.Byte[] (List`1[[System.Byte, ...]] for generics: the display name then), the declared type while there
     // are no properties yet
     val type = (dotNet.objectProperties as? ObjectPropertiesProxy)?.instanceType ?: dotNet.objectProxy.declaredType ?: return null
-    if (!DebuggerBytes.isByteType(type.clrFullName) && !DebuggerBytes.isByteType(type.displayName))
+    if (!DebuggerBytes.isByteType(type.clrFullName, DebugLanguage.DotNet) && !DebuggerBytes.isByteType(type.displayName, DebugLanguage.DotNet))
       return null
     var other: XDebuggerTreeNodeHyperlink? = null
     for (provider in Providers.extensionList) {
