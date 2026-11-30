@@ -326,7 +326,7 @@ The client keeps an inline schema only when its hash equals the `MsgPack-Schema`
 | `application/x-lsmsgpack`, schema reference | 166.9 KB | 38.0 KB | 674-676 µs; with the models 668-680 µs |
 | the same without generated code (CSP) | | | 948-967 µs; with the models 959-968 µs |
 
-One invoice: JSON 4022 bytes (1048 gzipped), schema reference 2111 bytes (810 gzipped, -23%). The described schema is about 300 bytes larger than the plain one and is sent once per client and schema (with the generated schema set: never).
+What these sizes save on a cloud bill, gzipped or not: the [savings calculator](http://infotopie.nl/LsMsgPack/cloud-savings.html). One invoice: JSON 4022 bytes (1048 gzipped), schema reference 2111 bytes (810 gzipped, -23%). The described schema is about 300 bytes larger than the plain one and is sent once per client and schema (with the generated schema set: never).
 
 Writing the same objects as a request body: `JSON.stringify` 1230-1250 µs (1580 µs with the UTF-8 encoding), this client 1100-1190 µs, with the models 1110-1230 µs, @msgpack/msgpack 2400-2450 µs. In the browser both formats cost about the same; the server reads MsgPack about 3.5x faster than System.Text.Json reads JSON (LsMsgPack, names).
 

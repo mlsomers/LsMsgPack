@@ -19,6 +19,8 @@ Order copy = LsMsgPack.LsMsgPackSerializer.Default.Deserialize<Order>(data);
 
 **Not sure where to start?** The [setup wizard](docs/Wizard/README.md) asks a few questions (files or network, who reads the data, JavaScript or not) and ends with the packages, settings and code for your case.
 
+**Try the settings:** the [configurator](http://infotopie.nl/LsMsgPack/configurator.html) shows what each option costs and gives (payload size and speed against JSON, what is written) and the C# for your choice. The [savings calculator](http://infotopie.nl/LsMsgPack/cloud-savings.html) turns the smaller payloads into traffic and money per month.
+
 ASP.NET Integration
 -------------------
 

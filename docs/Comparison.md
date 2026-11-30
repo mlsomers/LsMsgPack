@@ -4,6 +4,8 @@ All three serialize .NET classes to MsgPack. This page compares their features, 
 
 > **Benchmark your own use case.** These numbers come from two data models on one machine. MessagePack-CSharp and Nerdbank.MessagePack will probably always have scenarios where they excel, and some of those aren't measured here. Before you choose, run a benchmark with your own data, on your own target platform.
 
+For LsMsgPack's other settings, the [configurator](http://infotopie.nl/LsMsgPack/configurator.html) combines these benchmarks with the measured cost of each option. The [savings calculator](http://infotopie.nl/LsMsgPack/cloud-savings.html) turns the sizes and write times of this page into traffic, money and CPU hours per month.
+
 ## When to pick which
 
 **LsMsgPack** when you want:
