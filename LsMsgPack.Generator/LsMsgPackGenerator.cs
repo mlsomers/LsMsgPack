@@ -34,12 +34,6 @@ namespace LsMsgPack.Generator
     internal const int NonPublicAttributed = 1;
     internal const int NonPublicAll = 2;
 
-    // LsMsgPack.TypeResolving.Filters.SerializedFields
-    internal const int FieldsNone = 0;
-    internal const int FieldsAttributed = 1;
-    internal const int FieldsPublic = 2;
-    internal const int FieldsAll = 3;
-
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
       IncrementalValueProvider<GenerateOptions> options = context.CompilationProvider
@@ -100,9 +94,9 @@ namespace LsMsgPack.Generator
       int nonPublic = NonPublicAttributed;
       if (global.TryGetValue("build_property.LsMsgPackNonPublicProperties", out string nonPublicText) && !string.IsNullOrWhiteSpace(nonPublicText))
         nonPublic = ParseNonPublic(nonPublicText, nonPublic);
-      int fields = FieldsAttributed;
+      int fields = MemberRules.FieldsAttributed;
       if (global.TryGetValue("build_property.LsMsgPackFields", out string fieldsText) && !string.IsNullOrWhiteSpace(fieldsText)) // LsMsgPack.Core's props: the analyzers read it too
-        fields = ParseFields(fieldsText, fields);
+        fields = MemberRules.ParseFields(fieldsText, fields);
 
       foreach (AttributeData attribute in compilation.Assembly.GetAttributes()) // the assembly attribute wins
       {
@@ -116,7 +110,7 @@ namespace LsMsgPack.Generator
             case "ContextName": contextName = argument.Value.Value as string ?? contextName; break;
             case "AutoRegister": autoRegister = argument.Value.Value is bool on ? on : autoRegister; break;
             case "NonPublicProperties": nonPublic = argument.Value.Value is int value && value >= NonPublicNone && value <= NonPublicAll ? value : nonPublic; break;
-            case "Fields": fields = argument.Value.Value is int mode && mode >= FieldsNone && mode <= FieldsAll ? mode : fields; break;
+            case "Fields": fields = argument.Value.Value is int mode && mode >= MemberRules.FieldsNone && mode <= MemberRules.FieldsAll ? mode : fields; break;
           }
         }
       }
@@ -173,22 +167,6 @@ namespace LsMsgPack.Generator
         case "attributed": return NonPublicAttributed;
         case "all":
         case "true": return NonPublicAll;
-        default: return fallback;
-      }
-    }
-
-    /// <summary>
-    /// "None", "Attributed", "Public" or "All" (ignoring case), <paramref name="fallback"/> for anything else.
-    /// </summary>
-    internal static int ParseFields(string text, int fallback)
-    {
-      switch (text.Trim().ToLowerInvariant())
-      {
-        case "none":
-        case "false": return FieldsNone;
-        case "attributed": return FieldsAttributed;
-        case "public": return FieldsPublic;
-        case "all": return FieldsAll;
         default: return fallback;
       }
     }
@@ -407,7 +385,7 @@ namespace LsMsgPack.Generator
           if (member is IPropertySymbol property && !property.IsStatic && !property.IsIndexer
             && (property.DeclaredAccessibility == Accessibility.Public || TypeWalker.IsNonPublicCandidate(property, nonPublic)))
             return true;
-          if (member is IFieldSymbol field && TypeWalker.IsFieldCandidate(field, fields))
+          if (member is IFieldSymbol field && MemberRules.IsFieldCandidate(field, fields))
             return true;
         }
       }

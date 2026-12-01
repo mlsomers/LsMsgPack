@@ -1,4 +1,5 @@
-﻿using Microsoft.CodeAnalysis;
+﻿using LsMsgPack.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using System;
 using System.Collections.Concurrent;
@@ -78,7 +79,7 @@ namespace LsMsgPack.Analyzers
           if (member is IPropertySymbol property && !property.IsStatic && !property.IsIndexer && property.DeclaredAccessibility == Accessibility.Public
             && property.GetMethod != null && property.SetMethod != null && property.SetMethod.DeclaredAccessibility == Accessibility.Public)
             return true;
-          if (member is IFieldSymbol field && field.DeclaredAccessibility == Accessibility.Public && !field.IsReadOnly && Fields.IsOfState(field))
+          if (member is IFieldSymbol field && field.DeclaredAccessibility == Accessibility.Public && !field.IsReadOnly && MemberRules.IsFieldOfState(field))
             return true;
         }
       return false;

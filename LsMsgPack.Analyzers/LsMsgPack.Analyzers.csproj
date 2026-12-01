@@ -19,6 +19,7 @@
     <Compile Include="..\CommonAssemblyInfo.cs" Link="Properties\CommonAssemblyInfo.cs" />
     <Compile Include="..\LsMsgPack.Generator\OptionsConverters.cs" Link="OptionsConverters.cs" />
     <Compile Include="..\LsMsgPack.Generator\ExtensionDataMembers.cs" Link="ExtensionDataMembers.cs" />
+    <Compile Include="..\LsMsgPack.Generator\MemberRules.cs" Link="MemberRules.cs" />
     <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
   </ItemGroup>

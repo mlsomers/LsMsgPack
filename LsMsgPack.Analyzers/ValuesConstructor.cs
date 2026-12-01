@@ -1,4 +1,5 @@
-﻿using Microsoft.CodeAnalysis;
+﻿using LsMsgPack.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using System;
 
 namespace LsMsgPack.Analyzers
@@ -90,7 +91,7 @@ namespace LsMsgPack.Analyzers
           ITypeSymbol memberType;
           if (member is IPropertySymbol property && !property.IsStatic && !property.IsIndexer && property.DeclaredAccessibility == Accessibility.Public && property.GetMethod != null)
             memberType = property.Type;
-          else if (member is IFieldSymbol field && field.DeclaredAccessibility == Accessibility.Public && Fields.IsOfState(field) && !ModelAnalyzer.IsFramework(at))
+          else if (member is IFieldSymbol field && field.DeclaredAccessibility == Accessibility.Public && MemberRules.IsFieldOfState(field) && !ModelAnalyzer.IsFramework(at))
             memberType = field.Type;
           else
             continue;

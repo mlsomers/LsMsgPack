@@ -1,4 +1,5 @@
 ﻿using LsMsgPack.Analyzers;
+using LsMsgPack.Tools;
 using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
@@ -194,7 +195,7 @@ namespace LsMsgPackTypeScript
       if (assemblyName is null)
         return null;
       Assembly assembly = AssemblyLoadContext.Default.Assemblies.FirstOrDefault(a => string.Equals(a.GetName().Name, assemblyName, StringComparison.Ordinal))
-        ?? ModelAssemblies.TryLoad(new AssemblyName(assemblyName));
+        ?? UserAssemblies.TryLoad(new AssemblyName(assemblyName));
       return assembly?.GetType(fullName, false);
     }
   }

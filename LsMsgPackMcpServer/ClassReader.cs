@@ -1,4 +1,5 @@
 ﻿using LsMsgPack;
+using LsMsgPack.Tools;
 using LsMsgPackDebug;
 using System;
 using System.Collections.Generic;
@@ -7,10 +8,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
@@ -154,7 +153,7 @@ namespace LsMsgPackMcp
       Type type;
       try
       {
-        Assembly assembly = Load(assemblyPath);
+        Assembly assembly = UserAssemblies.Load(Path.GetFullPath(assemblyPath));
         type = FindType(assembly, options["--type"]);
       }
       catch (Exception ex) when (ex is ToolArgumentException || ex is FileLoadException || ex is FileNotFoundException || ex is BadImageFormatException || ex is ReflectionTypeLoadException)
@@ -299,53 +298,24 @@ namespace LsMsgPackMcp
     /// </summary>
     private static List<Type> LoadedClasses()
     {
-      return AppDomain.CurrentDomain.GetAssemblies().Where(IsUsers).SelectMany(Types)
+      return AppDomain.CurrentDomain.GetAssemblies().Where(IsUsers).SelectMany(UserAssemblies.TypesOf)
         .Where(t => t.IsClass && !t.IsAbstract && !t.ContainsGenericParameters).ToList();
     }
 
     /// <summary>
-    /// Not the framework's and not this program's (by identity: <see cref="IsFramework"/> takes any name starting with LsMsgPack, also the user's).
+    /// Not the framework's and not this program's (by identity: <see cref="IsFrameworkOrLsMsgPack"/> takes any name starting with LsMsgPack, also the user's).
     /// </summary>
     private static bool IsUsers(Assembly assembly)
     {
       if (assembly.IsDynamic || assembly == typeof(ClassReader).Assembly || assembly == typeof(MsgPackSerializer).Assembly || assembly == typeof(MsgPackOptions).Assembly
         || assembly == typeof(ObjectDebugger.RootObject).Assembly)
         return false;
-      string name = assembly.GetName().Name ?? string.Empty;
-      return !(name.StartsWith("System", StringComparison.Ordinal) || name.StartsWith("Microsoft", StringComparison.Ordinal) || name == "netstandard" || name == "mscorlib");
+      return !UserAssemblies.IsFramework(assembly);
     }
 
     private static string TypeName(Type type)
     {
       return type.FullName ?? type.Name;
-    }
-
-    /// <summary>
-    /// Loads the assembly with its dependencies (deps.json of its build output) and the shared frameworks it names (runtimeconfig.json, e.g. ASP.NET Core).
-    /// </summary>
-    private static Assembly Load(string assemblyPath)
-    {
-      string full = Path.GetFullPath(assemblyPath);
-      AssemblyDependencyResolver resolver = new AssemblyDependencyResolver(full);
-      List<string> frameworkFolders = FrameworkFolders(full);
-      string folder = Path.GetDirectoryName(full);
-      AssemblyLoadContext.Default.Resolving += (context, name) =>
-      {
-        string path = resolver.ResolveAssemblyToPath(name);
-        if (path is null)
-        {
-          foreach (string candidate in frameworkFolders.Select(f => Path.Combine(f, name.Name + ".dll")).Concat(new[] { Path.Combine(folder, name.Name + ".dll") }))
-          {
-            if (File.Exists(candidate))
-            {
-              path = candidate;
-              break;
-            }
-          }
-        }
-        return path is null ? null : context.LoadFromAssemblyPath(path);
-      };
-      return AssemblyLoadContext.Default.LoadFromAssemblyPath(full);
     }
 
     /// <summary>
@@ -369,43 +339,6 @@ namespace LsMsgPackMcp
     }
 
     /// <summary>
-    /// The folders of the shared frameworks other than Microsoft.NETCore.App that the assembly's runtimeconfig.json names, of the version this runtime has (or the newest).
-    /// </summary>
-    private static List<string> FrameworkFolders(string assemblyPath)
-    {
-      List<string> folders = new List<string>();
-      string config = Path.ChangeExtension(assemblyPath, ".runtimeconfig.json");
-      if (!File.Exists(config))
-        return folders;
-      try
-      {
-        JsonNode root = JsonNode.Parse(File.ReadAllText(config));
-        JsonNode options = root?["runtimeOptions"];
-        List<string> names = new List<string>();
-        if (options?["framework"]?["name"] != null)
-          names.Add((string)options["framework"]["name"]);
-        if (options?["frameworks"] is JsonArray frameworks)
-          names.AddRange(frameworks.Select(f => (string)f?["name"]).Where(n => n != null));
-
-        string runtime = Path.GetDirectoryName(typeof(object).Assembly.Location); // .../shared/Microsoft.NETCore.App/<version>
-        string shared = Path.GetDirectoryName(Path.GetDirectoryName(runtime));
-        string version = Path.GetFileName(runtime);
-        foreach (string name in names.Where(n => !string.Equals(n, "Microsoft.NETCore.App", StringComparison.OrdinalIgnoreCase)))
-        {
-          string framework = Path.Combine(shared, name);
-          if (!Directory.Exists(framework))
-            continue;
-          string same = Path.Combine(framework, version);
-          folders.Add(Directory.Exists(same) ? same : Directory.GetDirectories(framework).OrderBy(d => Version.TryParse(Path.GetFileName(d).Split('-')[0], out Version v) ? v : new Version()).Last());
-        }
-      }
-      catch (Exception) // without the shared frameworks: their types fail when they are used
-      {
-      }
-      return folders;
-    }
-
-    /// <summary>
     /// The class by its full name, or by the end of it (its name, with a part of the namespace) when only one class has it, in the assembly or the assemblies of its build output it references. A name ending in [] is an array of it.
     /// </summary>
     private static Type FindType(Assembly assembly, string name)
@@ -418,20 +351,12 @@ namespace LsMsgPackMcp
       if (type != null)
         return type;
 
-      List<Type> all = new List<Type>(Types(assembly));
+      List<Type> all = new List<Type>(UserAssemblies.TypesOf(assembly));
       foreach (AssemblyName reference in assembly.GetReferencedAssemblies())
       {
-        Assembly referenced;
-        try
-        {
-          referenced = AssemblyLoadContext.Default.LoadFromAssemblyName(reference);
-        }
-        catch (Exception) // not available here
-        {
-          continue;
-        }
-        if (!IsFramework(referenced))
-          all.AddRange(Types(referenced));
+        Assembly referenced = UserAssemblies.TryLoad(reference);
+        if (referenced != null && !IsFrameworkOrLsMsgPack(referenced))
+          all.AddRange(UserAssemblies.TypesOf(referenced));
       }
 
       List<Type> found = all.Where(t => string.Equals(t.FullName, name, StringComparison.Ordinal) || string.Equals(t.FullName?.Replace('+', '.'), name, StringComparison.Ordinal)).ToList();
@@ -448,23 +373,9 @@ namespace LsMsgPackMcp
         similar.Count == 0 ? string.Empty : string.Concat(" Similar: ", string.Join(", ", similar), ".")));
     }
 
-    private static IEnumerable<Type> Types(Assembly assembly)
+    private static bool IsFrameworkOrLsMsgPack(Assembly assembly)
     {
-      try
-      {
-        return assembly.GetTypes();
-      }
-      catch (ReflectionTypeLoadException ex)
-      {
-        return ex.Types.Where(t => t != null);
-      }
-    }
-
-    private static bool IsFramework(Assembly assembly)
-    {
-      string name = assembly.GetName().Name ?? string.Empty;
-      return name.StartsWith("System", StringComparison.Ordinal) || name.StartsWith("Microsoft", StringComparison.Ordinal) || name == "netstandard" || name == "mscorlib"
-        || name.StartsWith("LsMsgPack", StringComparison.Ordinal);
+      return UserAssemblies.IsFramework(assembly) || (assembly.GetName().Name ?? string.Empty).StartsWith("LsMsgPack", StringComparison.Ordinal);
     }
 
     #endregion
