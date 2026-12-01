@@ -46,11 +46,6 @@ namespace LsMsgPackUnitTests
   {
     protected abstract ISerializerUnderTest Serializer { get; }
 
-    private static bool KeepTrack
-    {
-      get { return typeof(MsgPackSettings).GetProperty("PreservePackages") != null; }
-    }
-
     private static MsgPackSettings MapsWithoutSchema(int maxDepth = 256)
     {
       return new MsgPackSettings() { UseIndexedSchema = false, ObjectLayout = ObjectLayout.Map, MaxDepth = maxDepth };
@@ -108,12 +103,6 @@ namespace LsMsgPackUnitTests
 
     private void AssertTooDeep(byte[] bytes, MsgPackSettings settings)
     {
-      if (KeepTrack && Serializer is DebugSerializer) // errors become MpError items instead of exceptions
-      {
-        Assert.AreEqual("MpError", MsgPackItem.Unpack(new System.IO.MemoryStream(bytes), settings).GetType().Name);
-        return;
-      }
-
       MsgPackException ex = Assert.ThrowsExactly<MsgPackException>(() => Serializer.Deserialize<object>(bytes, settings));
       StringAssert.Contains(ex.Message, "nested deeper than");
       StringAssert.Contains(ex.Message, nameof(MsgPackOptions.MaxDepth));
@@ -138,13 +127,6 @@ namespace LsMsgPackUnitTests
     /// <param name="items">The items of the complete payload: 2 with the indexed schema (the schema and the body)</param>
     private void AssertTruncated<T>(byte[] bytes, MsgPackSettings settings, int items, string what)
     {
-      if (KeepTrack && Serializer is DebugSerializer) // errors become MpError items instead of exceptions (Deserialize can not return them as a T)
-      {
-        MpRoot read = MsgPackItem.UnpackMultiple(bytes, settings);
-        Assert.IsTrue(read.Count < items || read.Any(i => i.GetType().Name == "MpError"), what);
-        return;
-      }
-
       Assert.ThrowsExactly<MsgPackException>(() => Serializer.Deserialize<T>(bytes, settings), what);
     }
 
@@ -176,8 +158,8 @@ namespace LsMsgPackUnitTests
     }
 
     /// <summary>
-    /// A header of a few bytes can claim billions of items or bytes: refused before anything is allocated for them. The explorers (KEEPTRACK,
-    /// reading on after errors) allocated and walked all of them: 6 bytes took 40 s and 6 GB, 134 million claimed items ended the process.
+    /// A header of a few bytes can claim billions of items or bytes: refused before anything is allocated for them. The explorers (reading on
+    /// after errors) allocated and walked all of them: 6 bytes took 40 s and 6 GB, 134 million claimed items ended the process.
     /// </summary>
     [TestMethod]
     [DataRow("dd 7f ff ff ff 01")] // array32
@@ -198,8 +180,8 @@ namespace LsMsgPackUnitTests
     }
 
     /// <summary>
-    /// The explorers (KEEPTRACK with <c>ContinueProcessingOnBreakingError</c>) show a truncated array or map up to where the data ends,
-    /// the readers refuse it at its header.
+    /// The readers refuse an array or map whose header claims more than the data holds (LsMsgPack at its header, LsMsgPackDebug at the end
+    /// of the data); the explorers (LsMsgPackDebug's items with <c>ContinueProcessingOnBreakingError</c>) show it up to where the data ends, with that error there.
     /// </summary>
     [TestMethod]
     [DataRow("dd 7f ff ff ff 01 02", new object[] { 1, 2 })]
@@ -208,19 +190,18 @@ namespace LsMsgPackUnitTests
     public void ClaimedCount_ReadUpToTheEnd(string hex, object[] expected)
     {
       byte[] bytes = Hex(hex);
-      if (!(KeepTrack && Serializer is DebugSerializer))
-      {
-        MsgPackException ex = Assert.ThrowsExactly<MsgPackException>(() => Serializer.Deserialize<object>(bytes, MapsWithoutSchema()));
-        StringAssert.Contains(ex.ToString(), "more than the remaining");
+      MsgPackException ex = Assert.ThrowsExactly<MsgPackException>(() => Serializer.Deserialize<object>(bytes, MapsWithoutSchema()));
+      StringAssert.Contains(ex.Message, "claims");
+      if (!(Serializer is DebugSerializer))
         return;
-      }
 
       MsgPackSettings settings = MapsWithoutSchema();
-      typeof(MsgPackSettings).GetProperty("ContinueProcessingOnBreakingError").SetValue(settings, true);
-      typeof(MsgPackSettings).GetProperty("PreservePackages").SetValue(settings, true);
-      MsgPackItem read = MsgPackItem.Unpack(new System.IO.MemoryStream(bytes), settings);
-      Assert.AreEqual("MpError", read.GetType().Name, hex);
-      MsgPackItem partial = (MsgPackItem)read.GetType().GetProperty("PartialItem").GetValue(read);
+      settings.ContinueProcessingOnBreakingError = true;
+      settings.PreservePackages = true;
+      MpError read = MsgPackItem.Unpack(new System.IO.MemoryStream(bytes), settings) as MpError;
+      Assert.IsNotNull(read, hex);
+      StringAssert.Contains(((Exception)read.NestedError.Value).Message, "claims", "the error at the end of the data says what the header claims");
+      MsgPackItem partial = read.PartialItem;
       List<object> values = new List<object>();
       if (partial is MpArray)
         values.AddRange((object[])partial.Value);

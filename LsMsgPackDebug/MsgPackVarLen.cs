@@ -5,9 +5,7 @@ using System.Globalization;
 using System.IO;
 using LsMsgPack.Meta;
 using System.Xml.Serialization;
-#if KEEPTRACK
 using System.ComponentModel;
-#endif
 
 namespace LsMsgPackDebug {
   [Serializable]
@@ -19,17 +17,14 @@ namespace LsMsgPackDebug {
     protected abstract MsgPackTypeId GetTypeId(long len);
 
     [XmlIgnore]
-#if KEEPTRACK
     [Category("MetaData")]
     [DisplayName("Count")]
     [Description("The number of items in this collection.")]
-#endif
     /// <summary>
     /// The number of items in this collection.
     /// </summary>
     public abstract int Count { get; }
 
-#if KEEPTRACK
     internal bool _lengthUnknown;
 
     /// <summary>
@@ -193,7 +188,6 @@ namespace LsMsgPackDebug {
     public bool LengthUnknown {
       get { return _lengthUnknown; }
     }
-#endif
 
     /// <summary>
     /// Reads the content of a value of unknown length after its escape sequence (<see cref="MsgPackSettings.ReadStreams"/>), up to and including its end (0xC1 0xC0).
@@ -209,11 +203,7 @@ namespace LsMsgPackDebug {
       end = false;
       int typeByte = data.ReadByte();
       if(typeByte < 0) {
-#if KEEPTRACK
         return new MpError(_settings, data.Position, MsgPackTypeId.NeverUsed, "Unexpected end of data: the ", GetType().Name, " of unknown length has no end (0xC1 0xC0).");
-#else
-        throw new MsgPackException($"Unexpected end of data: the {GetType().Name} of unknown length has no end (0xC1 0xC0).", data.Position, MsgPackTypeId.NeverUsed);
-#endif
       }
       int code = CodeNotRead;
       if(typeByte == LsMsgPack.Streaming.Escape.Byte) {
@@ -230,16 +220,14 @@ namespace LsMsgPackDebug {
     /// The chunks of a str (<paramref name="text"/>) or bin of unknown length after its escape sequence, up to and including its end (0xC1 0xC0): only chunks of the same family may follow.
     /// </summary>
     /// <param name="content">Gets the bytes of the chunks (also when an error stops the reading)</param>
-    /// <param name="chunks">Gets an item per chunk (KEEPTRACK), null otherwise</param>
+    /// <param name="chunks">Gets an item per chunk, or null for none</param>
     protected void ReadChunks(Stream data, bool text, MemoryStream content, List<MsgPackItem> chunks) {
       string kind = text ? "str" : "bin";
       long total = 0;
-#if KEEPTRACK
       long limit = _settings._truncateValuesLargerThan;
       int keep = text ? BytesForKeptCharacters : KeptBytes;
       ChunkEnds ends = null;
       try {
-#endif
       while(true) {
         long start = data.Position;
         int b = data.ReadByte();
@@ -269,7 +257,6 @@ namespace LsMsgPackDebug {
         }
         if(total + len > uint.MaxValue)
           throw new MsgPackException($"The {kind} of unknown length is longer than {uint.MaxValue} bytes, the most a {kind} can hold.", start, (MsgPackTypeId)b);
-#if KEEPTRACK
         if(ends is null && total + len > limit && total + len > 2L * keep) {
           // From here on the ends are enough, also of what was joined before
           byte[] joined = content.ToArray();
@@ -277,15 +264,11 @@ namespace LsMsgPackDebug {
           ends.Add(joined);
           content.SetLength(0);
         }
-#endif
-#if KEEPTRACK
         if(ends is null)
-#endif
         if(total + len > MaxArrayLength)
           throw TooLongForArray(total + len, start);
         total += len;
         byte[] raw;
-#if KEEPTRACK
         MsgPackVarLen chunk = null;
         if(ends != null) {
           if(len > 2L * keep) {
@@ -303,12 +286,10 @@ namespace LsMsgPackDebug {
           }
         }
         else
-#endif
         {
           raw = ReadBytes(data, len);
           content.Write(raw, 0, raw.Length);
         }
-#if KEEPTRACK
         if(chunks != null) {
           if(chunk is null)
             chunk = text ? (MsgPackVarLen)new MpString(_settings) { Value = MpString.DefaultEncoding.GetString(raw) } : new MpBin(_settings) { Value = raw };
@@ -316,9 +297,7 @@ namespace LsMsgPackDebug {
           chunk.SetStoredRange(start, data.Position - start);
           chunks.Add(chunk);
         }
-#endif
       }
-#if KEEPTRACK
       }
       finally {
         if(ends != null) {
@@ -327,7 +306,6 @@ namespace LsMsgPackDebug {
           _truncatedHead = ends.Middle;
         }
       }
-#endif
     }
 
     protected byte[] GetLengthBytes(long length, SupportedLengths supported) {
@@ -393,24 +371,38 @@ namespace LsMsgPackDebug {
 
     /// <summary>
     /// The slots to allocate for a count of items read from a header. A header of a few bytes can claim billions of items: a count the rest
-    /// of the data cannot hold throws before anything is allocated (as LsMsgPack does). Under KEEPTRACK (the explorers show truncated data
-    /// up to where it ends) it gets the slots the rest of the data can fill instead, plus one for the error at its end: every item takes at
-    /// least one byte, an error included, except the one at the end of the data, which ends the loop.
+    /// of the data cannot hold gets the slots the rest of the data can fill (the explorers show truncated data up to where it ends), plus one
+    /// for the error at its end (<see cref="ClaimedMore"/>; the serializer throws it): every item takes at least one byte, an error included,
+    /// except the one at the end of the data, which ends the loop.
     /// Only streams that know their length are checked, the others end with "Unexpected end of data." when the items do not arrive.
     /// </summary>
     /// <param name="bytesPerItem">The least each item takes: 1 for array items, 2 for map entries (key and value)</param>
-    protected static long SlotsFor(Stream data, long count, int bytesPerItem) {
+    /// <param name="claimsMore">Gets whether the count is more than the rest of the data can hold: the item at the end of the data is then <see cref="ClaimedMore"/></param>
+    protected static long SlotsFor(Stream data, long count, int bytesPerItem, out bool claimsMore) {
+      claimsMore = false;
       if(!data.CanSeek)
         return count;
       long remaining = data.Length - data.Position;
       long fit = remaining / bytesPerItem;
       if(count <= fit)
         return count;
-#if KEEPTRACK
+      claimsMore = true;
       return fit + 1;
-#else
-      throw new MsgPackException($"The data claims {count} items, more than the remaining {remaining} bytes can hold.");
-#endif
+    }
+
+    /// <summary>
+    /// The item read for a slot of an array or map whose header claims more than the data holds (<see cref="SlotsFor"/>): where the data has ended (no type byte left),
+    /// an error that says what the header claims, at the same place, instead of the plain "Unexpected end of data.". Any other item as it is.
+    /// </summary>
+    /// <param name="kind">"array" or "map"</param>
+    /// <param name="what">"items" or "entries"</param>
+    /// <param name="read">The items or entries read before this one</param>
+    protected MsgPackItem ClaimedMore(MsgPackItem item, Stream data, string kind, long count, string what, long read) {
+      MpError error = item as MpError;
+      if(error is null || error.IsInNestedItem || !(error.PartialItem is null) || error.StoredOffset < data.Length)
+        return item;
+      return new MpError(_settings, error.StoredOffset, MsgPackTypeId.NeverUsed, "Unexpected end of data: the ", kind, " claims ",
+        count.ToString(CultureInfo.InvariantCulture), " ", what, ", the data ends after ", read.ToString(CultureInfo.InvariantCulture), ".");
     }
 
     /// <summary>
@@ -465,8 +457,9 @@ namespace LsMsgPackDebug {
     private static void ThrowWhenNotInData(Stream data, long len) {
       if(data.CanSeek && len > data.Length - data.Position) {
         // What reading would do (consume the rest, then fail), without allocating the claimed length first
+        long left = data.Length - data.Position;
         data.Seek(0, SeekOrigin.End);
-        throw UnexpectedEnd(data);
+        throw new MsgPackException($"Unexpected end of data: the value claims {len} bytes, the data has {left} left.", data.Position, MsgPackTypeId.NeverUsed);
       }
     }
 

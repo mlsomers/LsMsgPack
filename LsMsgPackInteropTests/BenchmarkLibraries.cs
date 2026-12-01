@@ -424,10 +424,6 @@ namespace LsMsgPackInteropTests
 
     private static ICandidate[] Prepare(out long[] bytes)
     {
-      // PreservePackages only exists when LsMsgPack is compiled with KEEPTRACK, its overhead would skew the results
-      if (typeof(MsgPackSettings).GetProperty("PreservePackages") != null)
-        Assert.Inconclusive("Compiled with KEEPTRACK, run the benchmark using the Release (or Debug) configuration.");
-
       ICandidate[] candidates = CreateCandidates();
       bytes = new long[candidates.Length];
       for (int c = 0; c < candidates.Length; c++)

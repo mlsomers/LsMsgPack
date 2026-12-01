@@ -57,25 +57,18 @@ namespace LsMsgPackUnitTests
     }
 
     /// <summary>
-    /// Errors are items under KEEPTRACK (the explorers): without ContinueProcessingOnBreakingError the reading went on after them, as if it was set.
-    /// The test project is built without KEEPTRACK: it sees the library's settings by reflection.
+    /// Errors are items (the explorers): without ContinueProcessingOnBreakingError the reading went on after them, as if it was set.
     /// </summary>
     [TestMethod]
     public void StopsAtTheFirstErrorUnlessContinuing()
     {
-      System.Reflection.PropertyInfo continueOnError = typeof(MsgPackSettings).GetProperty("ContinueProcessingOnBreakingError");
-      if (continueOnError is null)
-        Assert.Inconclusive("Only under KEEPTRACK: without it the error is an exception.");
-
       byte[] bytes = new byte[] { 0x01, 0xC1, 0x02, 0x03 };
-      MsgPackSettings stop = new MsgPackSettings();
-      continueOnError.SetValue(stop, false);
+      MsgPackSettings stop = new MsgPackSettings() { ContinueProcessingOnBreakingError = false };
       MpRoot stopped = MsgPackItem.UnpackMultiple(bytes, stop);
       Assert.AreEqual(2, stopped.Count);
-      Assert.AreEqual("MpError", stopped[1].GetType().Name);
+      Assert.IsInstanceOfType(stopped[1], typeof(MpError));
 
-      MsgPackSettings goOn = new MsgPackSettings();
-      continueOnError.SetValue(goOn, true);
+      MsgPackSettings goOn = new MsgPackSettings() { ContinueProcessingOnBreakingError = true };
       Assert.AreEqual(4, MsgPackItem.UnpackMultiple(bytes, goOn).Count);
     }
   }

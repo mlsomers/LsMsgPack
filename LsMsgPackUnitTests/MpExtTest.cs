@@ -8,7 +8,6 @@ namespace LsMsgPackUnitTests
   [TestClass]
   public class MpExtTest
   {
-#if KEEPTRACK
     /// <summary>
     /// The data ends in the content of an extension: the explorers show the item that was read, its text threw a NullReferenceException.
     /// </summary>
@@ -26,7 +25,6 @@ namespace LsMsgPackUnitTests
       StringAssert.Contains(partial.ToString(), "the data ended before its content");
       Assert.AreEqual(0, partial.Count);
     }
-#endif
 
     [TestMethod]
     [DataRow(0, 3, MsgPackTypeId.MpExt8)]

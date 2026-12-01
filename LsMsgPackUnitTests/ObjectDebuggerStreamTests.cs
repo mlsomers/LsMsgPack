@@ -36,11 +36,7 @@ namespace LsMsgPackUnitTests
 
     private static MpRoot Unpack(byte[] bytes)
     {
-#if KEEPTRACK
       MsgPackSettings settings = new MsgPackSettings { ReadStreams = true, PreservePackages = true };
-#else
-      MsgPackSettings settings = new MsgPackSettings { ReadStreams = true };
-#endif
       return MsgPackItem.UnpackMultiple(bytes, settings);
     }
 
@@ -75,13 +71,11 @@ namespace LsMsgPackUnitTests
       {
         RootObject order = (RootObject)root.Members[n - 1];
         Assert.AreEqual(n == 1 ? SchemaSource.Inline : SchemaSource.Reference, order.Schema.Source);
-#if KEEPTRACK
         Assert.IsTrue(order.Schema.IsAvailable, "payload " + n);
         Assert.AreEqual(nameof(SwOrder), order.Type);
         Assert.AreEqual("Customer " + n, Value(order, "Customer"));
         Assert.IsNotNull(order.Entry);
         Assert.AreEqual("order " + n, order.Entry.Identifier);
-#endif
       }
 
       // Without the data the references are not found (the store has no schemas)
@@ -116,9 +110,7 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(nameof(SwOrder), second.Type);
       Assert.IsFalse(second.TypeIsGuess);
       Assert.AreEqual("Customer 2", Value(second, "Customer"));
-#if KEEPTRACK
       Assert.AreEqual("orders", root.Entry.Identifier);
-#endif
     }
 
     [TestMethod]
@@ -137,11 +129,9 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(ObjectKind.Value, root.Kind);
       Assert.AreEqual("one value", root.Value);
 
-#if KEEPTRACK
       List<MsgPackItem> found = new List<MsgPackItem>();
       new ItemSearch("LsMsgPack", false).FindAll(items, found);
       Assert.IsTrue(found.Any(i => i is MpString), "the writer in the index is searched");
-#endif
     }
   }
 }

@@ -602,7 +602,7 @@ namespace LsMsgPackUnitTests
       StringAssert.Contains(Assert.Throws<MsgPackException>(() => Serializer.Deserialize<DifferencesWriter.DiffPenDto>(notFitting, settings, out ReadDifferences unused)).Message, "cannot be assigned to");
 
       byte[] errors = Errors(Serializer, settings);
-      Assert.Throws<Exception>(() => Serializer.Deserialize<DifferencesReader.DiffErrorsEntity>(errors.Take(errors.Length - 3).ToArray(), settings, out ReadDifferences unused)); // KEEPTRACK: the error becomes the value, which does not cast
+      Assert.ThrowsExactly<MsgPackException>(() => Serializer.Deserialize<DifferencesReader.DiffErrorsEntity>(errors.Take(errors.Length - 3).ToArray(), settings, out ReadDifferences unused));
     }
 
     /// <summary>

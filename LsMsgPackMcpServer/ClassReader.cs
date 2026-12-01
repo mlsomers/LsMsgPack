@@ -26,8 +26,6 @@ namespace LsMsgPackMcp
   {
     internal const string WorkerCommand = "read-as-worker";
 
-    private const string NestedError = "A nested item contains an error.";
-
     /// <summary>
     /// The JSON of the object that was read is cut after this many characters.
     /// </summary>
@@ -199,14 +197,8 @@ namespace LsMsgPackMcp
       try
       {
         result = MsgPackSerializer.Deserialize(type, payload, settings, out differences);
-        if (result is Exception error) // KEEPTRACK: a breaking error is the value
-        {
-          // Around an error the message refers to the item classes (PartialItem): the errors of the data are listed with their offsets by the parent (AddDataErrors)
-          failure = error.Message.StartsWith(NestedError, StringComparison.Ordinal) ? "the data has an error, the reading stopped there." : string.Concat(error.GetType().Name, ": ", error.Message);
-          result = null;
-        }
       }
-      catch (Exception ex)
+      catch (Exception ex) // an error in the data too: the error where it broke (the errors of the data are listed with their offsets by the parent, AddDataErrors)
       {
         failure = string.Concat(ex.GetType().Name, ": ", ex.Message);
         differences = ex.Data[ReadDifferences.ExceptionDataKey] as ReadDifferences;

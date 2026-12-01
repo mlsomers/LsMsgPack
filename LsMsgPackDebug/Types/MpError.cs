@@ -1,5 +1,4 @@
 ﻿using LsMsgPack;
-#if KEEPTRACK
 using System;
 using System.ComponentModel;
 using System.IO;
@@ -19,12 +18,14 @@ namespace LsMsgPackDebug {
       value = ex;
     }
 
-    internal MpError(MsgPackSettings settings, MsgPackItem partialItemWithNestedError) : this(settings, partialItemWithNestedError.StoredOffset, partialItemWithNestedError.TypeId,
-      string.Concat("A nested item contains an error. ", settings._continueProcessingOnBreakingError 
+    /// <param name="nestedError">The first error item of the nested items (where the data broke)</param>
+    internal MpError(MsgPackSettings settings, MsgPackItem partialItemWithNestedError, MpError nestedError) : this(settings, partialItemWithNestedError.StoredOffset, partialItemWithNestedError.TypeId,
+      string.Concat("A nested item contains an error. ", settings._continueProcessingOnBreakingError
         ? "Inspect the PartialItem to view the part of the message that could be read. Since the option 'ContinueProcessingOnBreakingError' is used, the 'IsBestGuess' property of each subitem will indicate if it was read before or after the error."
         : "Inspect the PartialItem to view the part of the message that could be read.")) {
       PartialItem = partialItemWithNestedError;
       IsInNestedItem = true;
+      NestedError = nestedError;
     }
 
     internal MpError(MsgPackSettings settings, params object[] exceptionMessage):this(settings, 0, MsgPackTypeId.NeverUsed, exceptionMessage) { }
@@ -46,6 +47,33 @@ namespace LsMsgPackDebug {
     /// </summary>
     [Browsable(false)]
     public bool IsInNestedItem { get; private set; }
+
+    /// <summary>
+    /// For an error in a nested item (<see cref="IsInNestedItem"/>): the error item of that nested item, the first one when there were several (<see cref="MsgPackSettings.ContinueProcessingOnBreakingError"/>).
+    /// Kept also without <see cref="MsgPackSettings.PreservePackages"/>, which the partial item needs to hold its items.
+    /// </summary>
+    [Browsable(false)]
+    public MpError NestedError { get; private set; }
+
+    /// <summary>
+    /// The exception of the error where the data broke (following <see cref="NestedError"/>), as the serializer throws it: an exception of the limits for untrusted data
+    /// (<see cref="MsgPackOptions.MaxDepth"/>, MaxObjects...) as it is, any other one as the item that met it wrapped it.
+    /// </summary>
+    internal Exception ToException() {
+      MpError origin = this;
+      while(origin.IsInNestedItem && !(origin.NestedError is null))
+        origin = origin.NestedError;
+      Exception ex = origin.value;
+      Exception inner = ex.InnerException;
+      if(inner is null)
+        return ex;
+      if(IsPassedOn(inner))
+        return inner;
+      MsgPackException read = ex as MsgPackException;
+      if(!(read is null) && read.Message == ReadErrorMessage) // the reason in the message, where it is seen first
+        return new MsgPackException(string.Concat(ReadErrorMessage.TrimEnd('.'), ": ", inner.Message), inner, read.Offset, read.TypeId);
+      return ex;
+    }
 
     public override MsgPackTypeId TypeId {
       get {
@@ -88,4 +116,3 @@ namespace LsMsgPackDebug {
     }
   }
 }
-#endif

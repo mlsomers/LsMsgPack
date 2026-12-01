@@ -171,7 +171,7 @@ namespace LsMsgPackUnitTests
     /// <summary>
     /// Struct values are written and read by reference: nothing is allocated for them (into a reused stream nothing at all), in every layout and id mode.
     /// A struct as the root value is not boxed either (<see cref="StructRoot_NoAllocation"/>).
-    /// <para>Only measured when the code is optimized (Release, ReleaseKeepTrack): the generic code boxes values behind type checks, and only the optimizing JIT removes those boxes. The round trips are checked in every configuration.</para>
+    /// <para>Only measured when the code is optimized (Release): the generic code boxes values behind type checks, and only the optimizing JIT removes those boxes. The round trips are checked in every configuration.</para>
     /// </summary>
     [TestMethod]
     [DataRow(false)]

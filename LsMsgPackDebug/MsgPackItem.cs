@@ -6,16 +6,12 @@ using System.IO;
 using System.Collections;
 using LsMsgPackDebug.Types.Extensions;
 
-#if KEEPTRACK
 using System.ComponentModel;
-#endif
 
 namespace LsMsgPackDebug
 {
   [Serializable]
-#if KEEPTRACK
   [DefaultProperty("Value")]
-#endif
   public abstract class MsgPackItem
   {
 
@@ -23,15 +19,11 @@ namespace LsMsgPackDebug
     public MsgPackItem(MsgPackSettings settings)
     {
       _settings = settings;
-#if KEEPTRACK
       _isBestGuess = _settings?.FileContainsErrors ?? false;
-#endif
     }
 
-#if KEEPTRACK
     protected long storedOffset;
     protected long storedLength;
-#endif
     protected MsgPackSettings _settings;
 
     /// <summary>
@@ -40,16 +32,13 @@ namespace LsMsgPackDebug
     internal int _depth;
 
     [XmlIgnore]
-#if KEEPTRACK
     [Category("Control")]
     [DisplayName("Settings")]
     [Description("Settings belonging to this instance.")]
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-#endif
     public MsgPackSettings Settings { get { return _settings; } set { _settings = value; } }
 
-#if KEEPTRACK
     private bool _isBestGuess = false;
     [XmlAttribute("Unreliable")]
     [DefaultValue(false)]
@@ -84,31 +73,26 @@ namespace LsMsgPackDebug
       storedOffset = offset;
       storedLength = length;
     }
-#endif
 
     /// <summary>
     /// The type of information held in this structure.
     /// </summary>
     [XmlAttribute("TypeId", DataType = "byte")]
-#if KEEPTRACK
     [Category("MetaData")]
     [DisplayName("Type")]
     [Description("The type of information held in this structure.")]
     [TypeConverter(typeof(MsgPackTypeConverter))]
     [ReadOnly(true)]
     [Browsable(true)]
-#endif
     public abstract MsgPackTypeId TypeId { get; }
 
     /// <summary>
     /// The actual piece of information held by this container.
     /// </summary>
     [XmlElement]
-#if KEEPTRACK
     [Category("Data")]
     [DisplayName("Data")]
     [Description("The actual piece of information held by this container.")]
-#endif
     public abstract object Value { get; set; }
 
     public abstract byte[] ToBytes();
@@ -144,10 +128,8 @@ namespace LsMsgPackDebug
     public abstract MsgPackItem Read(MsgPackTypeId typeId, Stream data);
 
     [XmlIgnore]
-#if KEEPTRACK
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     [Browsable(false)]
-#endif
     public object Tag { get; set; }
 
     public static bool SwapEndianChoice(MsgPackSettings settings, int length)
@@ -429,7 +411,6 @@ namespace LsMsgPackDebug
       return false;
     }
 
-#if KEEPTRACK
     public static MsgPackItem Unpack(byte[] data, bool dynamicallyCompact = true, bool preservePackages = false, bool continueProcessingOnBreakingError = false)
     {
       using (MemoryStream ms = new MemoryStream(data))
@@ -465,39 +446,6 @@ namespace LsMsgPackDebug
         _continueProcessingOnBreakingError = continueProcessingOnBreakingError
       });
     }
-#else
-    public static MsgPackItem Unpack(byte[] data, bool dynamicallyCompact = true)
-    {
-      using (MemoryStream ms = new MemoryStream(data))
-      {
-        return Unpack(ms, dynamicallyCompact);
-      }
-    }
-
-    public static MsgPackItem Unpack(Stream stream, bool dynamicallyCompact = true)
-    {
-      return Unpack(stream, new MsgPackSettings()
-      {
-        _dynamicallyCompact = dynamicallyCompact
-      });
-    }
-
-    public static MpRoot UnpackMultiple(byte[] data, bool dynamicallyCompact = true)
-    {
-      using (MemoryStream ms = new MemoryStream(data))
-      {
-        return UnpackMultiple(ms, dynamicallyCompact);
-      }
-    }
-
-    public static MpRoot UnpackMultiple(Stream stream, bool dynamicallyCompact = true)
-    {
-      return UnpackMultiple(stream, new MsgPackSettings()
-      {
-        _dynamicallyCompact = dynamicallyCompact
-      });
-    }
-#endif
 
     public static MpRoot UnpackMultiple(byte[] data, MsgPackSettings settings)
     {
@@ -516,16 +464,11 @@ namespace LsMsgPackDebug
           return UnpackHubMessages(stream, settings, frames);
       }
 
-#if KEEPTRACK
       MpRoot items = new MpRoot(settings) { storedOffset = stream.Position };
-#else
-      MpRoot items = new MpRoot(settings);
-#endif
       long len = stream.Length;
       long lastpos = stream.Position;
       while (stream.Position < len)
       {
-#if KEEPTRACK
         try
         {
           MsgPackItem item = Unpack(stream, settings);
@@ -552,18 +495,9 @@ namespace LsMsgPackDebug
             break;
           }
         }
-#else
-        MsgPackItem item = Unpack(stream, settings);
-        if (settings._readStreams)
-          item = RecognizeTail(item, items, stream, lastpos);
-        items.Add(item);
-        lastpos = stream.Position;
-#endif
       }
 
-#if KEEPTRACK
       items.storedLength = stream.Position - items.storedOffset;
-#endif
       return items;
     }
 
@@ -574,11 +508,7 @@ namespace LsMsgPackDebug
     private static MpRoot UnpackHubMessages(Stream stream, MsgPackSettings settings, List<HubCapture.Frame> frames)
     {
       long start = stream.Position;
-#if KEEPTRACK
       MpRoot items = new MpRoot(settings) { storedOffset = start };
-#else
-      MpRoot items = new MpRoot(settings);
-#endif
       for (int t = 0; t < frames.Count; t++)
       {
         HubCapture.Frame frame = frames[t];
@@ -586,22 +516,17 @@ namespace LsMsgPackDebug
         if (frame.Type == 0)
         {
           MpHubHandshake handshake = new MpHubHandshake(settings, frame.Text);
-#if KEEPTRACK
           handshake.SetStoredRange(frame.Offset, frame.Length);
-#endif
           items.Add(handshake);
           stream.Position = frame.Offset + frame.Length;
           continue;
         }
 
         MpHubPrefix prefix = new MpHubPrefix(settings, frame.Length);
-#if KEEPTRACK
         prefix.SetStoredRange(frame.Offset, frame.PrefixLength);
-#endif
         items.Add(prefix);
         stream.Position = body;
         MsgPackItem item;
-#if KEEPTRACK
         try
         {
           item = Unpack(stream, settings);
@@ -610,18 +535,13 @@ namespace LsMsgPackDebug
         {
           item = new MpError(settings, ex, "Offset after parsing error is ", stream.Position) { storedOffset = body, storedLength = stream.Position - body };
         }
-#else
-        item = Unpack(stream, settings);
-#endif
         MpArray array = item as MpArray;
         if (array != null)
           item = new MpHubMessage(array, frame);
         items.Add(item);
         stream.Position = body + frame.Length;
       }
-#if KEEPTRACK
       items.storedLength = stream.Position - start;
-#endif
       return items;
     }
 
@@ -691,16 +611,25 @@ namespace LsMsgPackDebug
       return ex;
     }
 
+    /// <summary>
+    /// An exception of the limits for untrusted data (<see cref="PassedOn"/>): the serializer throws it as it is (<see cref="MpError.ToException"/>).
+    /// </summary>
+    internal static bool IsPassedOn(Exception ex)
+    {
+      return ex.Data.Contains(TooDeepKey);
+    }
+
+    /// <summary>
+    /// The message of the error of an item that could not be read, around the exception that stopped it (<see cref="MpError.ToException"/> joins them).
+    /// </summary>
+    internal const string ReadErrorMessage = "Error while reading data.";
+
     /// <param name="depth">The nesting level of the item (0 for the root), arrays and maps at <see cref="MsgPackOptions.MaxDepth"/> are refused: deeper nesting could exhaust the stack</param>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)] // one call per item, as before the type byte was passed on
     internal static MsgPackItem Unpack(Stream stream, MsgPackSettings settings, int depth)
     {
       int typeByte = stream.ReadByte();
-#if KEEPTRACK
       if (typeByte < 0) return new MpError(settings, stream.Position, MsgPackTypeId.NeverUsed, "Unexpected end of data.");
-#else
-      if (typeByte < 0) throw new MsgPackException("Unexpected end of data.", stream.Position, MsgPackTypeId.NeverUsed);
-#endif
       return Unpack(stream, settings, depth, typeByte, CodeNotRead);
     }
 
@@ -769,14 +698,10 @@ namespace LsMsgPackDebug
                 break;
               }
               long pos = stream.Position - 1;
-#if KEEPTRACK
               return new MpError(settings, pos, MsgPackTypeId.NeverUsed, NeverUsedMessage)
               {
                 storedLength = (stream.Position - pos)
               };
-#else
-              throw new MsgPackException(NeverUsedMessage, pos, MsgPackTypeId.NeverUsed);
-#endif
             }
         }
 
@@ -790,51 +715,35 @@ namespace LsMsgPackDebug
 
         if (!ReferenceEquals(item, null))
         {
-#if KEEPTRACK
           item.storedOffset = stream.Position - (escaped ? 2 : 1);
-#endif
           item._settings = settings; // maybe redundant, but want to be sure
           if (depth >= settings._maxDepth && (item is MpArray || item is MpMap))
             throw TooDeep(settings._maxDepth, stream.Position - (escaped ? 2 : 1), type);
           item._depth = depth;
           MsgPackItem ret = escaped ? ((MsgPackVarLen)item).ReadUnknownLength(stream) : item.Read(type, stream);
-#if KEEPTRACK
           item.storedLength = stream.Position - item.storedOffset;
           if (!ReferenceEquals(item, ret)) ret.storedLength = item.storedLength;
-#endif
           return ret;
         }
         else
         {
-#if KEEPTRACK
           long pos = stream.Position - 1;
           return new MpError(settings, pos, type, "The type identifier with value 0x", BitConverter.ToString(new byte[] { (byte)type }),
             " is either new or invalid. It is not (yet) implemented in this version of LsMsgPack.")
           {
             storedLength = (stream.Position - pos)
           };
-#else
-          throw new MsgPackException(
-            $"The type identifier with value 0x{BitConverter.ToString(new byte[] { (byte)type })} is either new or invalid. It is not (yet) implemented in this version of LsMsgPack.", stream.Position - 1, type);
-#endif
         }
       }
       catch (Exception ex)
-#if !KEEPTRACK
-        when (!ex.Data.Contains(TooDeepKey))
-#endif
       {
-#if KEEPTRACK
         long pos = stream.Position - 1;
-        return new MpError(settings, new MsgPackException("Error while reading data.", ex, stream.Position, (MsgPackTypeId)typeByte))
+        return new MpError(settings, new MsgPackException(ReadErrorMessage, ex, stream.Position, (MsgPackTypeId)typeByte))
         {
           storedOffset = pos,
           storedLength = (stream.Position - pos),
           PartialItem = item
         };
-#else
-        throw new MsgPackException("Error while reading data.", ex, stream.Position - 1, (MsgPackTypeId)typeByte);
-#endif
       }
     }
 
@@ -864,14 +773,10 @@ namespace LsMsgPackDebug
       if (code < 0) ex = LsMsgPack.Streaming.Escape.AtEndOfData(start);
       else if (code == LsMsgPack.Streaming.Escape.End) ex = LsMsgPack.Streaming.Escape.MisplacedEnd("is not inside an array, map, str or bin of unknown length", start);
       else ex = LsMsgPack.Streaming.Escape.Reserved((byte)code, start);
-#if KEEPTRACK
       return new MpError(settings, start, MsgPackTypeId.NeverUsed, ex.Message)
       {
         storedLength = (stream.Position - start)
       };
-#else
-      throw ex;
-#endif
     }
 
     public virtual T GetTypedValue<T>()

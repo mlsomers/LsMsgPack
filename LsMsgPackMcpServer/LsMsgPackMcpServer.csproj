@@ -5,7 +5,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Configurations>Debug;Release</Configurations>
     <Nullable>disable</Nullable>
     <RootNamespace>LsMsgPackMcp</RootNamespace>
     <AssemblyName>LsMsgPackMcp</AssemblyName>
@@ -21,10 +21,6 @@
     <PackageId>LsMsgPack.Mcp</PackageId>
     <Title>LsMsgPack MCP server</Title>
     <PackageTags>msgpack;messagepack;mcp;mcp-server;model-context-protocol;dotnet-tool;debugger;ai</PackageTags>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseKeepTrack|AnyCPU'">
-    <Optimize>True</Optimize>
   </PropertyGroup>
 
   <!-- An MCP server package: nuget.org shows the configuration from .mcp/server.json, and the MCP registry (VS Code's @mcp gallery)
@@ -48,22 +44,14 @@
     <InternalsVisibleTo Include="LsMsgPackMcpServerTests" />
   </ItemGroup>
 
-  <!-- The KeepTrack build of the library: the one of this build when it is one (the solution builds it in the same run; Visual Studio does not build references,
-       so another configuration would be whatever is in its bin folder), otherwise ReleaseKeepTrack -->
-  <PropertyGroup>
-    <KeepTrackConfiguration>ReleaseKeepTrack</KeepTrackConfiguration>
-    <KeepTrackConfiguration Condition="$(Configuration.EndsWith('KeepTrack'))">$(Configuration)</KeepTrackConfiguration>
-  </PropertyGroup>
-
-  <!-- Offsets, MpError items and validation only exist in the KeepTrack builds of the library: as LsMsgPackInspector, whatever configuration this project is built in -->
   <ItemGroup>
     <!-- ByteText (shared with the explorers) -->
     <ProjectReference Include="..\LsMsgPack.Inspector\LsMsgPack.Inspector.csproj" />
-    <ProjectReference Include="..\ObjectDebugger\ObjectDebugger.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
-    <ProjectReference Include="..\LsMsgPackDebug\LsMsgPackDebug.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
-    <ProjectReference Include="..\LsMsgPackCore\LsMsgPack.Core.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
+    <ProjectReference Include="..\ObjectDebugger\ObjectDebugger.csproj" />
+    <ProjectReference Include="..\LsMsgPackDebug\LsMsgPackDebug.csproj" />
+    <ProjectReference Include="..\LsMsgPackCore\LsMsgPack.Core.csproj" />
     <!-- LZ4 compressed bodies (MsgPackOptions.Compression) are shown decompressed -->
-    <ProjectReference Include="..\LsMsgPack.Lz4\LsMsgPack.Lz4.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
+    <ProjectReference Include="..\LsMsgPack.Lz4\LsMsgPack.Lz4.csproj" />
   </ItemGroup>
 
 </Project>

@@ -4,46 +4,8 @@
     <MinimumVisualStudioVersion>17.0</MinimumVisualStudioVersion>
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'ReleaseKeepTrack|AnyCPU'">
-    <OutputPath>bin\ReleaseKeepTrack\</OutputPath>
-    <DefineConstants>TRACE</DefineConstants>
-    <Optimize>true</Optimize>
-    <DebugType>pdbonly</DebugType>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <LangVersion>7.3</LangVersion>
-    <ErrorReport>prompt</ErrorReport>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'ReleaseKeepTrack|x86'">
-    <OutputPath>bin\x86\ReleaseKeepTrack\</OutputPath>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <LangVersion>7.3</LangVersion>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'ReleaseKeepTrack|arm64'">
-    <OutputPath>bin\arm64\ReleaseKeepTrack\</OutputPath>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <LangVersion>7.3</LangVersion>
-  </PropertyGroup>
   <PropertyGroup>
     <ApplicationIcon>Explore.ico</ApplicationIcon>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'DebugKeepTrack|AnyCPU'">
-    <OutputPath>bin\DebugKeepTrack\</OutputPath>
-    <DefineConstants>TRACE</DefineConstants>
-    <Optimize>true</Optimize>
-    <DebugType>pdbonly</DebugType>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <LangVersion>7.3</LangVersion>
-    <ErrorReport>prompt</ErrorReport>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'DebugKeepTrack|x86'">
-    <OutputPath>bin\x86\DebugKeepTrack\</OutputPath>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <LangVersion>7.3</LangVersion>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'DebugKeepTrack|arm64'">
-    <OutputPath>bin\arm64\DebugKeepTrack\</OutputPath>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <LangVersion>7.3</LangVersion>
   </PropertyGroup>
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -117,32 +79,32 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <Content Include="..\..\MsgPackExplorer\bin\ReleaseKeepTrack\LsMsgPackDebug.dll">
+    <Content Include="..\..\MsgPackExplorer\bin\Release\LsMsgPackDebug.dll">
       <Link>Debugger\Visualizers\LsMsgPackDebug.dll</Link>
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
-    <Content Include="..\..\MsgPackExplorer\bin\ReleaseKeepTrack\LsMsgPack.Core.dll">
+    <Content Include="..\..\MsgPackExplorer\bin\Release\LsMsgPack.Core.dll">
       <Link>Debugger\Visualizers\LsMsgPack.Core.dll</Link>
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
-    <Content Include="..\..\MsgPackExplorer\bin\ReleaseKeepTrack\ObjectDebugger.dll">
+    <Content Include="..\..\MsgPackExplorer\bin\Release\ObjectDebugger.dll">
       <Link>Debugger\Visualizers\ObjectDebugger.dll</Link>
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
-    <Content Include="..\..\MsgPackExplorer\bin\ReleaseKeepTrack\LsMsgPackVisualStudioPlugin.dll">
+    <Content Include="..\..\MsgPackExplorer\bin\Release\LsMsgPackVisualStudioPlugin.dll">
       <Link>Debugger\Visualizers\LsMsgPackVisualStudioPlugin.dll</Link>
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
-    <Content Include="..\..\MsgPackExplorer\bin\ReleaseKeepTrack\MsgPackExplorer.exe">
+    <Content Include="..\..\MsgPackExplorer\bin\Release\MsgPackExplorer.exe">
       <Link>Debugger\Visualizers\MsgPackExplorer.exe</Link>
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
-    <Content Include="..\..\MsgPackExplorer\bin\ReleaseKeepTrack\netstandard2.0\DebuggerProxy.dll">
+    <Content Include="..\..\MsgPackExplorer\bin\Release\netstandard2.0\DebuggerProxy.dll">
       <Link>Debugger\Visualizers\netstandard2.0\DebuggerProxy.dll</Link>
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>

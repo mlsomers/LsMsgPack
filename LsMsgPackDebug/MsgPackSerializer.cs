@@ -172,6 +172,9 @@ namespace LsMsgPackDebug
     {
       length = BodyLength(stream);
       MsgPackItem item = MsgPackItem.Unpack(stream, settings);
+      MpError error = item as MpError;
+      if (!(error is null)) // the item tree keeps errors as items (for debuggers, also with ContinueProcessingOnBreakingError off): a serializer throws where the data broke
+        throw error.ToException();
       IMpCompressed compressed = item as IMpCompressed;
       if (compressed != null)
         length = compressed.Decompressed.Length;

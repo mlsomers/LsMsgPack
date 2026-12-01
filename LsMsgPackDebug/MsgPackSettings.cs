@@ -12,8 +12,6 @@ namespace LsMsgPackDebug
   /// </summary>
   public class MsgPackSettings : MsgPackOptions
   {
-#if KEEPTRACK
-
     /// <summary>
     /// Preserve the packaged (MsgPackItem) items in arrays and maps (in order to debug or inspect them in an editor)
     /// </summary>
@@ -21,12 +19,10 @@ namespace LsMsgPackDebug
     public static bool Default_PreservePackages { get; set; } = false;
 
     /// <summary>
-    /// If there is a breaking error (such as a non-existing MsgPack type) the reader will do a best effort to continue reading the rest of the file (it will search for the next valid MsgPack type in the stream and continue from there) This should never be done in production code, but for debugging it might help (in navigating or spotting multiple issues in one cycle).
+    /// After a breaking error (such as a type byte that is never used) the item tree goes on reading at the next byte: in an array or map the next item, at the top level the next value (a byte that started nothing is skipped). Nearly every byte starts a valid value, so what follows an error may be misread: it is marked IsBestGuess. For debugging (spotting several issues at once); the serializer throws at the first error whatever this says.
     /// </summary>
     [IgnoreDataMember]
     public static bool Default_ContinueProcessingOnBreakingError { get; set; } = false;
-
-#endif
 
     /// <summary>
     /// Should inherit from BaseCustomExt, BaseCustomExtNonCached or AbstractCustomExt
@@ -37,12 +33,10 @@ namespace LsMsgPackDebug
       new MpDecimal((MsgPackSettings)null)
     };
 
-#if KEEPTRACK
     internal bool _preservePackages = Default_PreservePackages;
     internal bool _continueProcessingOnBreakingError = Default_ContinueProcessingOnBreakingError;
     internal long _truncateValuesLargerThan = long.MaxValue;
     private readonly List<SkippedRange> _skippedRanges = new List<SkippedRange>();
-#endif
 
     internal ICustomExt[] _customExtensionTypes = Default_CustomExtensionTypes;
 
@@ -53,12 +47,10 @@ namespace LsMsgPackDebug
     /// and at the root the index of a stream (<see cref="MpStreamIndex"/>), its tail (<see cref="MpStreamTail"/>) and sidecars (<see cref="MpStreamSidecar"/>). Off by default: 0xC1 is then an error, as the specification says.
     /// <para>The explorers turn it on. Writing is unchanged (lengths are always known).</para>
     /// </summary>
-#if KEEPTRACK
     [Category("Control")]
     [DisplayName("Read Streams")]
     [Description("Read arrays, maps, str and bin of unknown length (0xC1 escape sequences, msgpack/msgpack#347) and the index of a stream, as LsMsgPack's MsgPackStreamWriter writes them.")]
     [DefaultValue(false)]
-#endif
     public bool ReadStreams
     {
       get { return _readStreams; }
@@ -72,12 +64,10 @@ namespace LsMsgPackDebug
     /// (<see cref="MpHubHandshake"/>), each length prefix (<see cref="MpHubPrefix"/>, a VarInt, not MsgPack) and message (<see cref="MpHubMessage"/>). Only when the whole data has that shape
     /// (<see cref="HubCapture.Recognize(System.IO.Stream)"/>), otherwise it is read as usual. Off by default; the explorers turn it on.
     /// </summary>
-#if KEEPTRACK
     [Category("Control")]
     [DisplayName("Read SignalR messages")]
     [Description("Read data captured from a SignalR hub connection (MessagePack hub protocol) as its handshake, length prefixes and messages, when the whole data has that shape.")]
     [DefaultValue(false)]
-#endif
     public bool ReadHubMessages
     {
       get { return _readHubMessages; }
@@ -92,19 +82,15 @@ namespace LsMsgPackDebug
     /// <para>Off they stay an <see cref="MpExt"/>, for data of other writers that use these codes for something else (Nerdbank.MessagePack's big integers are type 6), and are not read into
     /// references or DateTimes. The explorers' "LsMsgPack extensions" switch sets it, with the decimal extension and <see cref="ReadStreams"/>.</para>
     /// </summary>
-#if KEEPTRACK
     [Category("Control")]
     [DisplayName("Read LsMsgPack Extensions")]
     [Description("Read extension type 5 as a reference and type 6 as a DateTime, as LsMsgPack writes them. Off: they stay plain extensions, for data of other writers that use these types for something else.")]
     [DefaultValue(true)]
-#endif
     public bool ReadLsMsgPackExtensions
     {
       get { return _readLsMsgPackExtensions; }
       set { _readLsMsgPackExtensions = value; }
     }
-
-#if KEEPTRACK
 
     /// <summary>
     /// Preserve the packaged (MsgPackItem) items in arrays and maps (in order to debug or inspect them in an editor)
@@ -120,11 +106,11 @@ namespace LsMsgPackDebug
     }
 
     /// <summary>
-    /// If there is a breaking error (such as a non-existing MsgPack type) the reader will do a best effort to continue reading the rest of the file (it will search for the next valid MsgPack type in the stream and continue from there) This should never be done in production code, but for debugging it might help (in navigating or spotting multiple issues in one cycle).
+    /// After a breaking error (such as a type byte that is never used) the item tree goes on reading at the next byte: in an array or map the next item, at the top level the next value (a byte that started nothing is skipped). Nearly every byte starts a valid value, so what follows an error may be misread: it is marked IsBestGuess. For debugging (spotting several issues at once); the serializer throws at the first error whatever this says.
     /// </summary>
     [Category("Control")]
     [DisplayName("Continue Processing On Breaking Error")]
-    [Description("If there is a breaking error (such as a non-existing MsgPack type) the reader will do a best effort to continue reading the rest of the file (it will search for the next valid MsgPack type in the stream and continue from there) This should never be done in production code, but for debugging it might help (in navigating or spotting multiple issues in one cycle).")]
+    [Description("After a breaking error (such as a type byte that is never used) the item tree goes on reading at the next byte: in an array or map the next item, at the top level the next value (a byte that started nothing is skipped). Nearly every byte starts a valid value, so what follows an error may be misread: it is marked IsBestGuess. For debugging (spotting several issues at once); the serializer throws at the first error whatever this says.")]
     [DefaultValue(false)]
     public bool ContinueProcessingOnBreakingError
     {
@@ -159,8 +145,6 @@ namespace LsMsgPackDebug
     {
       get { return _skippedRanges; }
     }
-
-#endif
 
     /// <summary>
     /// Should inherit from BaseCustomExt, BaseCustomExtNonCached or AbstractCustomExt

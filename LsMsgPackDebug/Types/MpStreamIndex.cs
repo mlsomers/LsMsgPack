@@ -4,10 +4,8 @@ using System.Collections.Generic;
 using System.IO;
 using LsMsgPack.Streaming;
 
-#if KEEPTRACK
 using System.ComponentModel;
 using System.Xml.Serialization;
-#endif
 
 namespace LsMsgPackDebug
 {
@@ -38,53 +36,42 @@ namespace LsMsgPackDebug
     /// <summary>
     /// The data of the extension read as MsgPack: the array of the index's fields (see <see cref="MsgPackStreamIndex"/>), null when it could not be read.
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Browsable(false)]
-#endif
     public MsgPackItem Content { get; private set; }
 
     /// <summary>
     /// The index, with the offsets moved as its tail says (when the stream was moved since it was written), null when it is not valid (<see cref="IndexError"/>).
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Browsable(false)]
-#endif
     public MsgPackStreamIndex Index { get; private set; }
 
     /// <summary>
     /// Why the content is not a valid index, null when it is.
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Stream index")]
     [DisplayName("Error")]
     [Description("Why the content is not a valid index (empty when it is).")]
-#endif
     public string IndexError { get; private set; }
 
     /// <summary>
     /// The tail that follows the index, null when there is none (the stream was cut off, or the index was written by something else).
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Browsable(false)]
-#endif
     public MpStreamTail Tail { get; private set; }
 
     /// <summary>
     /// How far the stream was moved since the index was written (where it is minus where its tail says it is), added to every offset of <see cref="Index"/>.
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Stream index")]
     [DisplayName("Moved by")]
     [Description("How far the stream was moved since the index was written (where it is minus where its tail says it is), added to every offset of the index.")]
-#endif
     public long Delta { get; private set; }
 
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Stream index")]
     [DisplayName("Status")]
@@ -126,7 +113,6 @@ namespace LsMsgPackDebug
     [DisplayName("CRC-32 matches")]
     [Description("The CRC-32 in the tail matches the bytes of the index (false: the index is damaged, or no tail follows it).")]
     public bool CrcMatches { get { return Tail != null && Tail.CrcMatches; } }
-#endif
 
     private void ReadContent(Stream data, long contentStart)
     {
@@ -172,13 +158,11 @@ namespace LsMsgPackDebug
       object[] fields = Content is MpArray ? Content.Value as object[] : null;
       if (fields is null)
       {
-#if KEEPTRACK
         if (Content is MpError)
         {
           IndexError = "The content of the index is not valid MsgPack.";
           return;
         }
-#endif
         IndexError = "The content of the index is not one array.";
         return;
       }
@@ -215,7 +199,6 @@ namespace LsMsgPackDebug
       return $"Stream index ({Index.Status}) of {Index.Entries.Count} entries, {tail}.";
     }
 
-#if KEEPTRACK
     private Dictionary<MsgPackItem, string> _names;
 
     private static readonly string[] IndexFields = { "version", "status", "writer", "previousTail", "hashAlgorithm", "schemas", "entries", "metadata" };
@@ -275,6 +258,5 @@ namespace LsMsgPackDebug
       MpArray array = item as MpArray;
       return array is null ? new MsgPackItem[0] : array.PackedValues;
     }
-#endif
   }
 }

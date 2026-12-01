@@ -8,10 +8,8 @@ using LsMsgPack.Meta;
 using LsMsgPack.Streaming;
 
 
-#if KEEPTRACK
 using System.Xml.Serialization;
 using System.ComponentModel;
-#endif
 
 namespace LsMsgPackDebug {
   public class MpExt: MsgPackVarLen, IMsgPackExtension {
@@ -42,26 +40,22 @@ namespace LsMsgPackDebug {
     private byte[] value;
 
     public override int Count {
-      get { return value is null ? 0 : value.Length; } // null when the data ended before the content (KEEPTRACK keeps the item)
+      get { return value is null ? 0 : value.Length; } // null when the data ended before the content (the item is kept)
     }
 
-#if KEEPTRACK
     [Browsable(true)]
     public override long OriginalLength {
       get { return base.OriginalLength; }
     }
-#endif
 
     ///<summary>
     /// The type Extension type assigned to this container
     /// </summary>
-#if KEEPTRACK
     [XmlAttribute("TypeSpecifier", DataType = "byte")]
     [Category("Data")]
     [DisplayName("Extension Type")]
     [Description("The type Extension type assigned to this container")]
     [ReadOnly(true)]
-#endif
     public virtual sbyte TypeSpecifier {
       get { return typeSpecifier; }
       set { typeSpecifier = value; }
@@ -96,9 +90,7 @@ namespace LsMsgPackDebug {
     }
 
     public override byte[] ToBytes() {
-#if KEEPTRACK
       ThrowWhenTruncated();
-#endif
       ByteWriter bytes = new ByteWriter(value.Length + 6); // current max length limit is 4 bytes + specifier + identifier
       WriteExt(bytes);
       return bytes.ToArray();
@@ -116,9 +108,7 @@ namespace LsMsgPackDebug {
     /// Writes the bytes of <see cref="MpExt.ToBytes"/>, derived types that know they do not need anything else can call this from their <see cref="WriteTo"/>.
     /// </summary>
     internal void WriteExt(ByteWriter bytes) {
-#if KEEPTRACK
       ThrowWhenTruncated();
-#endif
 #if !(SILVERLIGHT || WINDOWS_PHONE || NETFX_CORE || PORTABLE)
       if (typeId == MsgPackTypeId.NeverUsed) typeId = GetTypeId(value.LongLength);
 #else
@@ -155,7 +145,6 @@ namespace LsMsgPackDebug {
       typeSpecifier = unchecked((sbyte)ReadByteExactly(data)); // at the end of the data ReadByte returns -1: the timestamp type
       if (typeId == MsgPackTypeId.MpExt8 || typeId == MsgPackTypeId.MpExt16 || typeId == MsgPackTypeId.MpExt32) // MsgPackOptions.MaxBinLength: not the fixed sizes of 1-16 bytes
         ThrowIfTooLong(len, false);
-#if KEEPTRACK
       // Nothing can read a type from its ends: it stays an extension with its type specifier. The index of a stream is needed whole, it has a tail to check it.
       if (Truncates(len, KeptBytes) && !(_settings._readStreams && _depth == 0 && typeSpecifier == MsgPackStreamIndex.IndexExtensionType)) {
         byte[] head;
@@ -168,7 +157,6 @@ namespace LsMsgPackDebug {
         MarkTruncated(contentStart, len, head.Length, tail.Length);
         return this;
       }
-#endif
       value = ReadBytes(data, len);
 
       if (typeSpecifier == -1)
@@ -210,22 +198,18 @@ namespace LsMsgPackDebug {
     }
 
     public override string ToString() {
-#if KEEPTRACK
       if (_truncatedLength > 0)
         return $"Extension value ({GetOfficialTypeName(typeId)}) with a type specifier of {TypeSpecifier} containing {_truncatedLength} bytes, {TooLargeText}.";
-#endif
-      if (value is null) // the data ended before the content (KEEPTRACK keeps the item): the explorers show it, a NullReferenceException hid the data
+      if (value is null) // the data ended before the content (the item is kept): the explorers show it, a NullReferenceException hid the data
         return $"Extension value ({GetOfficialTypeName(typeId)}) with a type specifier of {TypeSpecifier}, the data ended before its content.";
       return
         $"Extension value ({GetOfficialTypeName(typeId)}) with a type specifier of {TypeSpecifier} containing {value.Length} bytes.";
     }
 
     protected virtual void CopyBaseDataFrom(MpExt generic) {
-#if KEEPTRACK
       storedOffset = generic.storedOffset;
       storedLength = generic.storedLength;
       _truncatedLength = generic._truncatedLength;
-#endif
       _settings = generic._settings;
       typeId = generic.typeId;
       typeSpecifier = generic.TypeSpecifier;

@@ -1,10 +1,8 @@
 using LsMsgPack;
 using LsMsgPack.Streaming;
 
-#if KEEPTRACK
 using System.ComponentModel;
 using System.Xml.Serialization;
-#endif
 
 namespace LsMsgPackDebug
 {
@@ -26,48 +24,38 @@ namespace LsMsgPackDebug
     /// <summary>
     /// Where the index starts, as the writer counted (the stream may have been moved since, see <see cref="MpStreamIndex.Delta"/>).
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Stream index")]
     [DisplayName("Index offset")]
     [Description("Where the index starts, as the writer counted (the stream may have been moved since).")]
-#endif
     public long IndexOffset { get; private set; }
 
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Stream index")]
     [DisplayName("Index length")]
     [Description("The length of the index in bytes (its whole extension value).")]
-#endif
     public long IndexLength { get; private set; }
 
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Stream index")]
     [DisplayName("CRC-32")]
     [Description("The CRC-32 (IEEE) of the index's bytes.")]
-#endif
     public uint Crc { get; private set; }
 
     /// <summary>
     /// The bytes before the tail (<see cref="IndexLength"/> of them) match <see cref="Crc"/> and are the index.
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Stream index")]
     [DisplayName("CRC-32 matches")]
     [Description("The bytes before the tail match the CRC-32 and are the index (false: the index is damaged).")]
-#endif
     public bool CrcMatches { get; private set; }
 
     /// <summary>
     /// The index this tail belongs to.
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Browsable(false)]
-#endif
     public MpStreamIndex Index { get; internal set; }
 
     public override string ToString()

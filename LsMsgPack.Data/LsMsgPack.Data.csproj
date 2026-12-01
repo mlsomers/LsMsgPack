@@ -5,7 +5,7 @@
   <PropertyGroup>
     <!-- The same targets as LsMsgPack: 2.1 and net8.0 for IAsyncEnumerable, the trim and AOT analyzers -->
     <TargetFrameworks>netstandard2.0;netstandard2.1;net8.0</TargetFrameworks>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Configurations>Debug;Release</Configurations>
     <Nullable>disable</Nullable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <RootNamespace>LsMsgPack.Data</RootNamespace>
@@ -16,10 +16,6 @@
 
   <PropertyGroup Condition="'$(TargetFramework)'=='net8.0'">
     <IsAotCompatible>true</IsAotCompatible>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)'=='ReleaseKeepTrack'">
-    <Optimize>True</Optimize>
   </PropertyGroup>
 
   <ItemGroup>

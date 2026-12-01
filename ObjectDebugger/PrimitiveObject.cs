@@ -59,7 +59,7 @@ namespace ObjectDebugger
     public object Value { get; set; }
 
     /// <summary>
-    /// The first item of this value, the key when it is an entry of a map. Null when the item tree was not kept (only KEEPTRACK keeps the items of arrays and maps).
+    /// The first item of this value, the key when it is an entry of a map. Null when the item tree was not kept (only PreservePackages keeps the items of arrays and maps).
     /// </summary>
     public MsgPackItem FirstItemRef { get; set; }
 
@@ -113,11 +113,9 @@ namespace ObjectDebugger
     {
       get
       {
-#if KEEPTRACK
         // The bytes that were kept are not the value (a str has its ends in its value)
         if (LastItemRef is MsgPackVarLen varLen && varLen.IsTruncated && !(LastItemRef is MpString))
           return LastItemRef.ToString();
-#endif
         if (ValueKind == ValueKind.Reference && ReferenceTarget != null)
           return string.Concat("reference to ", ReferenceTarget.Parent is null ? "the root" : ReferenceTarget.Path);
         return FormatValue(Value);

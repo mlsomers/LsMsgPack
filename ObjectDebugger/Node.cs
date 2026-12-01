@@ -23,14 +23,14 @@ namespace ObjectDebugger
     Other,
     Array,
     Map,
-    /// <summary>The data could not be read here (KEEPTRACK with ContinueProcessingOnBreakingError)</summary>
+    /// <summary>The data could not be read here (an MpError, read on after it with ContinueProcessingOnBreakingError)</summary>
     Error,
     /// <summary>A reference to an earlier value (ReferenceHandling.Preserve, extension type 5: an <see cref="MpReference"/>, the path to that value)</summary>
     Reference
   }
 
   /// <summary>
-  /// One value of the data, read from the item tree where it was kept (KEEPTRACK with PreservePackages), otherwise from the unpacked values (no items, so no offsets).
+  /// One value of the data, read from the item tree where it was kept (PreservePackages), otherwise from the unpacked values (no items, so no offsets).
   /// </summary>
   internal sealed class Node
   {
@@ -61,12 +61,12 @@ namespace ObjectDebugger
     public Node Target { get; set; }
 
     /// <summary>
-    /// Why the data could not be read here (only KEEPTRACK reads on after an error).
+    /// Why the data could not be read here (ContinueProcessingOnBreakingError reads on after an error).
     /// </summary>
     public string Error { get; set; }
 
     /// <summary>
-    /// A slot of an array or map that an error cut off: the header claims it, the data was not read (KEEPTRACK keeps the slots the data could fill).
+    /// A slot of an array or map that an error cut off: the header claims it, the data was not read (the item keeps the slots the data could fill).
     /// </summary>
     public bool Unread;
 
@@ -110,7 +110,6 @@ namespace ObjectDebugger
       if (item is null)
         return new Node() { Kind = ValueKind.Nil };
 
-#if KEEPTRACK
       if (item is MpError error)
       {
         // The partial item is what could be read up to the error
@@ -121,7 +120,6 @@ namespace ObjectDebugger
         partial.Error = partial.Error is null ? message : string.Concat(message, Environment.NewLine, partial.Error);
         return partial;
       }
-#endif
 
       if (item is IMpCompressed compressed) // a compressed body (MsgPackOptions.Compression): its decompressed body is the value
         return FromItem(compressed.Body);
@@ -129,11 +127,7 @@ namespace ObjectDebugger
       if (item is MpArray array)
       {
         Array values = (Array)array.Value;
-#if KEEPTRACK
         MsgPackItem[] packed = array.PackedValues;
-#else
-        MsgPackItem[] packed = null;
-#endif
         // Without PreservePackages the slots stay empty; with it the first slot holds an item (the error where the reading stopped, at the latest)
         bool preserved = packed != null && packed.Length > 0 && !(packed[0] is null);
         Node node = new Node() { Kind = ValueKind.Array, Item = item, Elements = new Node[values.Length] };
@@ -150,11 +144,7 @@ namespace ObjectDebugger
       if (item is MpMap map)
       {
         KeyValuePair<object, object>[] values = (KeyValuePair<object, object>[])map.Value;
-#if KEEPTRACK
         KeyValuePair<MsgPackItem, MsgPackItem>[] packed = map.PackedValues;
-#else
-        KeyValuePair<MsgPackItem, MsgPackItem>[] packed = null;
-#endif
         bool preserved = packed != null && packed.Length > 0 && !(packed[0].Key is null);
         Node node = new Node() { Kind = ValueKind.Map, Item = item, Entries = new KeyValuePair<Node, Node>[values.Length] };
         for (int t = 0; t < values.Length; t++)
@@ -242,7 +232,6 @@ namespace ObjectDebugger
     /// </summary>
     public static void LinkReferences(Node body)
     {
-#if KEEPTRACK // the items of arrays and maps are kept (otherwise a reference stays unlinked)
       if (body?.Item is null)
         return;
       Dictionary<MsgPackItem, Node> byItem = null;
@@ -256,7 +245,6 @@ namespace ObjectDebugger
         if (target != null && byItem.TryGetValue(target, out Node node))
           references[t].Target = node;
       }
-#endif
     }
 
     private static void Collect(Node node, ref Dictionary<MsgPackItem, Node> byItem, ref List<Node> references)

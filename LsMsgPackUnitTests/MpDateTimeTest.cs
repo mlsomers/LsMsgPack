@@ -143,7 +143,6 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual((sbyte)5, ((MpExt)ext).TypeSpecifier);
     }
 
-#if KEEPTRACK
     /// <summary>
     /// The property grids of the explorers show a DateTime as ISO 8601 with its Kind, in any culture, and read it back with that Kind.
     /// </summary>
@@ -163,7 +162,6 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(value, back);
       Assert.AreEqual(kind, back.Kind);
     }
-#endif
 
     [TestMethod]
     public void FractionalSecondsAreBigEndian()

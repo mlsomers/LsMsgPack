@@ -6,10 +6,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-#if KEEPTRACK
 using System.ComponentModel;
 using ObjectDebugger;
-#endif
 
 namespace LsMsgPackUnitTests
 {
@@ -99,20 +97,20 @@ namespace LsMsgPackUnitTests
       return new[] { code, (byte)(length >> 24), (byte)(length >> 16), (byte)(length >> 8), (byte)length }.Concat(after).ToArray();
     }
 
-    private static string ErrorOf(Action read)
+    /// <summary>
+    /// The message of what stopped the reading: the item reader keeps it as an <see cref="MpError"/> (the serializer throws it), at the item where the data broke (<see cref="MpError.NestedError"/>).
+    /// </summary>
+    private static string ErrorOf(Func<MsgPackItem> read)
     {
-      try
-      {
-        read();
-      }
-      catch (Exception ex)
-      {
-        return ex.InnerException?.Message ?? ex.Message;
-      }
-      return null;
+      MpError error = read() as MpError;
+      if (error is null)
+        return null;
+      while (error.IsInNestedItem && !(error.NestedError is null))
+        error = error.NestedError;
+      Exception ex = (Exception)error.Value;
+      return ex.InnerException?.Message ?? ex.Message;
     }
 
-#if !KEEPTRACK
     [TestMethod]
     public void TooLongForAnArrayIsAClearError()
     {
@@ -152,9 +150,7 @@ namespace LsMsgPackUnitTests
       string error = ErrorOf(() => MsgPackItem.Unpack(new MadeUpStream(head, ThreeGb, null), new MsgPackSettings() { ReadStreams = true }));
       Assert.AreEqual($"The data claims a value of {ThreeGb} bytes, longer than a .NET array can hold.", error);
     }
-#endif
 
-#if KEEPTRACK
     private const long Limit = 1000;
 
     private static MsgPackSettings Settings(long limit = Limit)
@@ -552,6 +548,5 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(ContentByte(ThreeGb - 1), trimmed.At(5 + ThreeGb - 1));
       Assert.AreEqual(42, trimmed.At(5 + ThreeGb));
     }
-#endif
   }
 }

@@ -124,7 +124,7 @@ namespace LsMsgPackMcp
   }
 
   /// <summary>
-  /// A decoded payload: the item tree (KEEPTRACK: offsets, errors as <see cref="MpError"/> items), the reconstructed objects and the validation issues.
+  /// A decoded payload: the item tree (offsets, errors as <see cref="MpError"/> items), the reconstructed objects and the validation issues.
   /// Kept by the MCP server under <see cref="Id"/>, so follow-up questions (search, explain an offset, another part) do not read the bytes again.
   /// </summary>
   public sealed class PayloadDocument
