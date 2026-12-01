@@ -27,6 +27,10 @@
 
   <!-- The Marketplace shows them as "What's New": newest version first -->
   <change-notes><![CDATA[
+    <h3>2026.12.1.2</h3>
+    <ul>
+      <li>The plugin finds its own version and files (the inspector, the MCP server) without the IDE's internal API</li>
+    </ul>
     <h3>2026.12.1.1</h3>
     <ul>
       <li>View as MsgPack also reads the bytes of JavaScript programs (<code>Uint8Array</code>, <code>Buffer</code>, <code>ArrayBuffer</code>;
