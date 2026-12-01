@@ -3,11 +3,14 @@
   <name>MsgPack Explorer (LsMsgPack)</name>
   <vendor url="https://github.com/mlsomers/LsMsgPack">mlsomers</vendor>
   <description><![CDATA[
-    <p>Explore MsgPack data in the IDE: the bytes of variables of the .NET program you are debugging, <code>.msgpack</code> files,
+    <p>Explore MsgPack data in the IDE: the bytes of variables of the program you are debugging, <code>.msgpack</code> files,
     any other file, the clipboard and selected text.</p>
     <ul>
       <li><b>View as MsgPack</b> on a <code>byte[]</code>, <code>Stream</code>, <code>List&lt;byte&gt;</code>, <code>Memory&lt;byte&gt;</code>,
-      HTTP content or base64 string in the debugger's Variables, Watches and hover popups, or on an expression in the editor</li>
+      HTTP content or base64 string in the debugger's Variables, Watches and hover popups, or on an expression in the editor; also
+      <code>Uint8Array</code>, <code>Buffer</code> and <code>ArrayBuffer</code> of JavaScript (Node.js, also in Rider), <code>bytes</code>,
+      <code>bytearray</code> and <code>io.BytesIO</code> of Python (PyCharm, IntelliJ IDEA with the Python plugin), and the elements of an array
+      in any other language</li>
       <li>the item tree with each value, its type and role (key/value)</li>
       <li>a hex view with the type and length bytes marked and the selected item's bytes highlighted</li>
       <li>the properties of each item and the issues of the encoding (and the bytes another encoding would have saved)</li>
@@ -21,6 +24,26 @@
     <p>AI agents (Claude Code, Junie, AI Assistant, ...) read MsgPack through the MCP server <code>lsmsgpack-mcp</code> that comes with the plugin,
     also the bytes of variables of the paused program: Tools | MsgPack Explorer | Copy MCP Server Configuration.</p>
   ]]></description>
+
+  <!-- The Marketplace shows them as "What's New": newest version first -->
+  <change-notes><![CDATA[
+    <h3>2026.12.1.2</h3>
+    <ul>
+      <li>The plugin finds its own version and files (the inspector, the MCP server) without the IDE's internal API</li>
+    </ul>
+    <h3>2026.12.1.1</h3>
+    <ul>
+      <li>View as MsgPack also reads the bytes of JavaScript programs (<code>Uint8Array</code>, <code>Buffer</code>, <code>ArrayBuffer</code>;
+      Node.js, also in Rider) and Python programs (<code>bytes</code>, <code>bytearray</code>, <code>io.BytesIO</code>; PyCharm, IntelliJ IDEA
+      with the Python plugin), and the elements of an array of bytes in any other language the debugger shows</li>
+      <li>AI agents read the same values through the MCP server (<code>lsmsgpack-mcp</code>)</li>
+      <li>No references to Rider's classes outside Rider (IntelliJ IDEA and the other IDEs)</li>
+    </ul>
+    <h3>2026.11.30.1</h3>
+    <ul>
+      <li>First version: the MsgPack Explorer of the VS Code extension in the JetBrains IDEs</li>
+    </ul>
+  ]]></change-notes>
 
   <depends>com.intellij.modules.platform</depends>
   <!-- The debugger (intellij.platform.debugger.impl): View as MsgPack -->
@@ -47,14 +70,14 @@
       <action id="LsMsgPack.FromClipboard" class="lsmsgpack.explorer.FromClipboardAction" text="Explore Bytes from Clipboard"
               description="Shows the bytes on the clipboard (hex, base64, delimited values, a copied file) in the MsgPack Explorer"/>
       <action id="LsMsgPack.InspectExpression" class="lsmsgpack.explorer.InspectExpressionAction" text="Inspect Expression..."
-              description="Reads the bytes of an expression of the paused program (byte[], Stream, List&lt;byte&gt;, Memory&lt;byte&gt;, HttpContent, a base64 string)"/>
+              description="Reads the bytes of an expression of the paused program (byte[], Stream, List&lt;byte&gt;, Memory&lt;byte&gt;, HttpContent, Uint8Array, bytes, an array of bytes, a base64 string)"/>
       <separator/>
       <action id="LsMsgPack.CopyMcpConfiguration" class="lsmsgpack.explorer.CopyMcpConfigurationAction" text="Copy MCP Server Configuration..."
               description="Copies the configuration of the MCP server (lsmsgpack-mcp) for an AI agent: it decodes MsgPack and reads bytes from the debugger of this IDE"/>
     </group>
     <!-- The debugger's Variables and Watches -->
     <action id="LsMsgPack.ViewVariable" icon="lsmsgpack.explorer.ExplorerIcons.Explorer" class="lsmsgpack.explorer.ViewVariableAction" text="View as MsgPack"
-            description="Reads the bytes of the value (byte[], Stream, List&lt;byte&gt;, Memory&lt;byte&gt;, HttpContent, a base64 string) into the MsgPack Explorer">
+            description="Reads the bytes of the value (byte[], Stream, List&lt;byte&gt;, Memory&lt;byte&gt;, HttpContent, Uint8Array, bytes, an array of bytes, a base64 string) into the MsgPack Explorer">
       <add-to-group group-id="XDebugger.ValueGroup" anchor="last"/>
     </action>
     <action id="LsMsgPack.ViewAtCursor" icon="lsmsgpack.explorer.ExplorerIcons.Explorer" class="lsmsgpack.explorer.ViewAtCursorAction" text="View as MsgPack"

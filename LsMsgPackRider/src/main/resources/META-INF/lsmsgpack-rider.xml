@@ -2,6 +2,8 @@
   <extensions defaultExtensionNs="com.intellij">
     <!-- View as MsgPack after .NET byte[] values (Variables, Watches, hover popups): first, a value shows one link (with Rider's Explore in a menu) -->
     <rider.debugger.link.provider implementation="lsmsgpack.explorer.RiderMsgPackLinkProvider" order="first"/>
+    <!-- The .NET types of the locals the MCP server lists -->
+    <applicationService serviceInterface="lsmsgpack.explorer.DotNetValueTypes" serviceImplementation="lsmsgpack.explorer.RiderValueTypes"/>
   </extensions>
   <actions>
     <reference ref="LsMsgPack.ExploreFile">

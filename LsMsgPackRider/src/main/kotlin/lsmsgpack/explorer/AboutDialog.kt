@@ -1,11 +1,9 @@
 package lsmsgpack.explorer
 
 import com.intellij.ide.BrowserUtil
-import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.application.ApplicationInfo
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.components.ActionLink
@@ -86,12 +84,11 @@ class AboutDialog(project: Project?) : DialogWrapper(project) {
   private fun gap(): JComponent = Box.createVerticalStrut(JBUI.scale(8)) as JComponent
 
   companion object {
-    const val PluginIdText = "com.github.mlsomers.lsmsgpack-explorer"
     const val GitHubUrl = "https://github.com/mlsomers/LsMsgPack"
     const val DocumentationUrl = "https://github.com/mlsomers/LsMsgPack/blob/master/LsMsgPackRider/README.md"
     private const val CoffeeUrl = "https://www.buymeacoffee.com/mlsomers"
     private const val PayPalUrl = "https://www.paypal.com/donate/?business=BMSG85VAYSCUC&no_recurring=0&currency_code=EUR"
 
-    fun pluginVersion(): String = PluginManagerCore.getPlugin(PluginId.getId(PluginIdText))?.version ?: "unknown"
+    fun pluginVersion(): String = InspectorService.pluginDescriptor?.version ?: "unknown"
   }
 }

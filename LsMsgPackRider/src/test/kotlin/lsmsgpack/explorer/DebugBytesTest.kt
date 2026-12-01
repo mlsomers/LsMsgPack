@@ -10,7 +10,8 @@ import org.junit.Test
 import java.util.Base64
 
 /**
- * Reading bytes from the debugger with a fake C# debugger: the cases of the VS Code extension's test/debugBytes.test.js for .NET.
+ * Reading bytes from the debugger with fake debuggers (C#, JavaScript, Python, the elements of any debugger): the cases of the VS Code
+ * extension's test/debugBytes.test.js.
  */
 class DebugBytesTest {
   private val sample = ByteArray(1000) { (it * 7).toByte() }
@@ -94,14 +95,14 @@ class DebugBytesTest {
 
   @Test
   fun numbersAsDebuggersShowThem() {
-    assertEquals(400L, DotNetReader.parseInteger("400"))
-    assertEquals(400L, DotNetReader.parseInteger("0x00000190"))
-    assertEquals(400L, DotNetReader.parseInteger("400L"))
-    assertThrows(DebugException::class.java) { DotNetReader.parseInteger("abc") }
-    assertEquals("abc", DotNetReader.unquote("\"abc\""))
-    assertEquals("a\"b", DotNetReader.unquote("@\"a\"\"b\""))
-    assertEquals("a\nb", DotNetReader.unquote("\"a\\nb\""))
-    assertEquals("plain", DotNetReader.unquote(" plain "))
+    assertEquals(400L, DebugBytes.parseInteger("400"))
+    assertEquals(400L, DebugBytes.parseInteger("0x00000190"))
+    assertEquals(400L, DebugBytes.parseInteger("400L"))
+    assertThrows(DebugException::class.java) { DebugBytes.parseInteger("abc") }
+    assertEquals("abc", DebugBytes.unquote("\"abc\""))
+    assertEquals("a\"b", DebugBytes.unquote("@\"a\"\"b\""))
+    assertEquals("a\nb", DebugBytes.unquote("\"a\\nb\""))
+    assertEquals("plain", DebugBytes.unquote(" plain "))
   }
 
   @Test
@@ -168,14 +169,14 @@ class DebugBytesTest {
   fun theExpressionUnderTheCursorUpToThePartClicked() {
     val line = "      byte[] buffer = item.ToBytes(); this._payload.Data[2].Length"
     fun at(text: String) = line.indexOf(text) + 1 // inside the word
-    assertEquals("buffer", DotNetReader.expressionAt(line, at("buffer")))
-    assertEquals("item", DotNetReader.expressionAt(line, at("item")))
-    assertEquals("item.ToBytes()", DotNetReader.expressionAt(line, at("ToBytes")))
-    assertEquals("this._payload", DotNetReader.expressionAt(line, at("_payload")))
-    assertEquals("this._payload.Data[2]", DotNetReader.expressionAt(line, at("Data")))
-    assertEquals("buffer", DotNetReader.expressionAt(line, line.indexOf("buffer") + "buffer".length)) // right after the word
-    assertNull(DotNetReader.expressionAt(line, 2)) // indentation
-    assertEquals("response?.Content", DotNetReader.expressionAt("x = response ?. Content;", "x = response ?. Con".length))
+    assertEquals("buffer", DebugBytes.expressionAt(line, at("buffer")))
+    assertEquals("item", DebugBytes.expressionAt(line, at("item")))
+    assertEquals("item.ToBytes()", DebugBytes.expressionAt(line, at("ToBytes")))
+    assertEquals("this._payload", DebugBytes.expressionAt(line, at("_payload")))
+    assertEquals("this._payload.Data[2]", DebugBytes.expressionAt(line, at("Data")))
+    assertEquals("buffer", DebugBytes.expressionAt(line, line.indexOf("buffer") + "buffer".length)) // right after the word
+    assertNull(DebugBytes.expressionAt(line, 2)) // indentation
+    assertEquals("response?.Content", DebugBytes.expressionAt("x = response ?. Content;", "x = response ?. Con".length))
   }
 
   @Test
@@ -185,5 +186,149 @@ class DebugBytesTest {
       assertTrue(type, DebuggerBytes.isByteType(type))
     for (type in listOf(null, "", "string", "byte", "byte[][]", "byte[,]", "int[]", "List<int>", "Dictionary<string, byte>", "System.IO.FileStream", "MyMemory<byte>"))
       assertFalse(type.toString(), DebuggerBytes.isByteType(type))
+  }
+
+  @Test
+  fun theLanguageOfTheSession() {
+    assertEquals(DebugLanguage.DotNet, DebugLanguage.of(listOf("C#", "C#", "DotNetDebugProcess")))
+    assertEquals(DebugLanguage.DotNet, DebugLanguage.of(listOf(null, null, "DotNetDebugProcess", "XDebugProcess"))) // a frame without source
+    assertEquals(DebugLanguage.DotNet, DebugLanguage.of(listOf("F#")))
+    assertEquals(DebugLanguage.JavaScript, DebugLanguage.of(listOf("TypeScript", "JavaScript", "NodeChromeDebugProcess")))
+    assertEquals(DebugLanguage.JavaScript, DebugLanguage.of(listOf("HTML", null, "NodeChromeDebugProcess", "ChromeDebugProcess", "JavaScriptDebugProcess")))
+    assertEquals(DebugLanguage.Python, DebugLanguage.of(listOf("Python", "Python", "PyDebugProcess")))
+    assertEquals(DebugLanguage.Python, DebugLanguage.of(listOf(null, null, "PyDebugProcess")))
+    assertEquals(DebugLanguage.Other, DebugLanguage.of(listOf("JAVA", "JAVA", "JavaDebugProcess", "XDebugProcess")))
+    assertEquals(DebugLanguage.Other, DebugLanguage.of(listOf("ObjectiveC", null, "CidrDebugProcess")))
+    assertEquals(DebugLanguage.Other, DebugLanguage.of(emptyList()))
+  }
+
+  /** A fake JavaScript or Python debugger: the bytes of "data" as base64 chunks, strings quoted as the language shows them. */
+  private class ScriptDebugger(private val python: Boolean, private val kind: String = if (python) "bytes" else "Uint8Array",
+                               private val bytes: ByteArray = ByteArray(0), private val text: String = "") : DebugAccess {
+    val requests = ArrayList<String>()
+
+    private fun str(text: String) = "'$text'"
+
+    override fun evaluate(expression: String, full: Boolean): String {
+      requests.add(expression)
+      if (expression.contains("Object.prototype.toString") || expression.startsWith("type("))
+        return str(kind)
+      if (expression == "(data)")
+        return str(text)
+      if (expression.endsWith(".length") || expression.startsWith("len("))
+        return bytes.size.toString()
+      val range = (if (python) Regex("""\[(\d+):(\d+)]\)\.decode""") else Regex("""subarray\((\d+),(\d+)\)\)$""")).find(expression)
+        ?: throw DebugException("Unexpected expression: $expression")
+      val (start, end) = range.destructured
+      assertTrue(full)
+      return str(Base64.getEncoder().encodeToString(bytes.copyOfRange(start.toInt(), end.toInt())))
+    }
+  }
+
+  @Test
+  fun javaScriptAndPythonTheBytesInBase64Chunks() {
+    for ((language, python) in listOf(DebugLanguage.JavaScript to false, DebugLanguage.Python to true)) {
+      val debugger = ScriptDebugger(python, bytes = sample)
+      val result = DebugBytes.read(debugger, language, "data", options())
+      assertArrayEquals(language.name, sample, result.bytes)
+      assertEquals(language.name, if (python) "bytes" else "Uint8Array", result.description)
+      assertTrue(language.name, debugger.requests.size > 3) // in chunks of 300 bytes
+      assertTrue(DebugBytes.read(ScriptDebugger(python, bytes = sample), language, "data", options(maxBytes = 100)).warning!!.contains("first 100 of 1000 bytes"))
+    }
+  }
+
+  @Test
+  fun javaScriptAndPythonStringsNullAndNone() {
+    val hex = "81 A3 66"
+    val parse = ReadOptions(parseText = { text -> assertEquals(hex, text); byteArrayOf(0x81.toByte(), 0xa3.toByte(), 0x66) })
+    assertArrayEquals(byteArrayOf(0x81.toByte(), 0xa3.toByte(), 0x66), DebugBytes.read(ScriptDebugger(false, "string", text = hex), DebugLanguage.JavaScript, "data", parse).bytes)
+    assertEquals("str", DebugBytes.read(ScriptDebugger(true, "str", text = hex), DebugLanguage.Python, "data", parse).description)
+    assertTrue(assertThrows(DebugException::class.java) { DebugBytes.read(ScriptDebugger(false, "null"), DebugLanguage.JavaScript, "data", options()) }.message!!.contains("null or undefined"))
+    assertTrue(assertThrows(DebugException::class.java) { DebugBytes.read(ScriptDebugger(true, "NoneType"), DebugLanguage.Python, "data", options()) }.message!!.contains("None"))
+  }
+
+  /** A debugger that only shows values: [tree] holds the children of the nodes by their handle, evaluating fails. */
+  private class ElementsDebugger(private val tree: Map<Any, List<DebugNode>>, private val evaluated: DebugNode? = null) : DebugAccess {
+    val asked = ArrayList<Int>()
+
+    override fun evaluate(expression: String, full: Boolean): String = throw DebugException("error: use of undeclared identifier")
+
+    override fun evaluateNode(expression: String): DebugNode = evaluated ?: throw DebugException("error: use of undeclared identifier")
+
+    override fun children(node: DebugNode, max: Int): List<DebugNode> {
+      asked.add(max)
+      return tree[node.handle ?: return emptyList()] ?: emptyList()
+    }
+  }
+
+  private fun element(index: Int, value: String) = DebugNode("[$index]", value, "unsigned char", false)
+
+  @Test
+  fun anyDebuggerTheElementsOfTheVariableAlsoInGroupsOfARange() {
+    val tree = mapOf<Any, List<DebugNode>>(
+      1 to listOf(DebugNode("[0..499]", "", null, true, 2), DebugNode("[500 … 999]", "", null, true, 3), DebugNode("Raw View", "", null, true, 9)),
+      2 to (0 until 500).map { element(it, "0x" + Integer.toHexString(sample[it].toInt() and 0xff)) },
+      3 to (500 until 1000).map { element(it, "${sample[it].toInt() and 0xff} '\\x1a'") },
+      9 to listOf(element(0, "300")))
+    val debugger = ElementsDebugger(tree)
+    val result = DebugBytes.read(debugger, DebugLanguage.Other, null, options(), DebugNode("data", "unsigned char[1000]", "unsigned char[1000]", true, 1))
+    assertArrayEquals(sample, result.bytes)
+    assertEquals("unsigned char[1000]", result.description)
+    assertNull(result.warning)
+    assertEquals((1 shl 20) + 1, debugger.asked[0]) // one more than fits: a warning when there are more
+  }
+
+  @Test
+  fun anyDebuggerElementsWithoutBracketsAtMostMaxBytesWithAWarning() {
+    // Python's and Java's names: 0, 1, 2... next to len and other members
+    val tree = mapOf<Any, List<DebugNode>>(1 to listOf(DebugNode("len", "1000", "int", false)) + (0 until 1000).map { DebugNode("$it", "${sample[it].toInt() and 0xff}", "int", false) })
+    val result = DebugBytes.read(ElementsDebugger(tree), DebugLanguage.Other, null, options(maxBytes = 100), DebugNode("data", "byte[1000]", "byte[]", true, 1))
+    assertArrayEquals(sample.copyOf(100), result.bytes)
+    assertTrue(result.warning!!.contains("first 100 bytes"))
+  }
+
+  @Test
+  fun anyDebuggerTheExpressionsNodeWhenTheReaderOfTheLanguageFails() {
+    val tree = mapOf<Any, List<DebugNode>>(1 to (0 until 1000).map { element(it, "${sample[it].toInt() and 0xff}") })
+    val evaluated = DebugNode("data", "{...}", "std::vector<unsigned char>", true, 1)
+    // Python's reader fails first (the program is not Python after all): its error is kept for when the elements cannot be read either
+    assertArrayEquals(sample, DebugBytes.read(ElementsDebugger(tree, evaluated), DebugLanguage.Python, "data", options()).bytes)
+    val error = assertThrows(DebugException::class.java) { DebugBytes.read(ElementsDebugger(emptyMap()), DebugLanguage.Python, "data", options()) }
+    assertEquals("error: use of undeclared identifier\nerror: use of undeclared identifier", error.message)
+  }
+
+  @Test
+  fun anyDebuggerAStringValueHoldingTheBytes() {
+    val parse = ReadOptions(parseText = { text -> assertEquals("81 A3 66", text); byteArrayOf(0x81.toByte(), 0xa3.toByte(), 0x66) })
+    val result = DebugBytes.read(ElementsDebugger(emptyMap()), DebugLanguage.Other, null, parse, DebugNode("hex", "\"81 A3 66\"", "string", false))
+    assertArrayEquals(byteArrayOf(0x81.toByte(), 0xa3.toByte(), 0x66), result.bytes)
+    assertTrue(assertThrows(DebugException::class.java) {
+      DebugBytes.read(ElementsDebugger(emptyMap()), DebugLanguage.Other, null, options(), DebugNode("item", "{Item}", "Item", true, 1))
+    }.message!!.contains("No byte elements found in item"))
+  }
+
+  @Test
+  fun bytesAsDebuggersShowThem() {
+    assertEquals(26, DebugBytes.parseByte("0x1a", "[0]"))
+    assertEquals(26, DebugBytes.parseByte("0x1A '\\x1a'", "[0]"))
+    assertEquals(26, DebugBytes.parseByte("26 '\\x1a'", "[0]"))
+    assertEquals(26, DebugBytes.parseByte("(byte)26", "[0]"))
+    assertThrows(DebugException::class.java) { DebugBytes.parseByte("300", "[0]") }
+    assertThrows(DebugException::class.java) { DebugBytes.parseByte("'a'", "[0]") }
+  }
+
+  @Test
+  fun byteTypesOfJavaScriptAndPythonGetTheLink() {
+    for (type in listOf("Uint8Array", "Uint8Array(16)", "Uint8Array(3) [1, 2, 3]", "Buffer(3)", "ArrayBuffer", "{ArrayBuffer}", "DataView"))
+      assertTrue(type, DebuggerBytes.isByteType(type, DebugLanguage.JavaScript))
+    for (type in listOf(null, "", "Array", "Array(3)", "Int32Array", "\"Buffer\"", "string", "Object"))
+      assertFalse(type.toString(), DebuggerBytes.isByteType(type, DebugLanguage.JavaScript))
+    for (type in listOf("bytes", "bytearray", "memoryview", "BytesIO", "io.BytesIO", "bytes: 16"))
+      assertTrue(type, DebuggerBytes.isByteType(type, DebugLanguage.Python))
+    for (type in listOf(null, "str", "list", "int", "b'\\x81'", "'bytes'", "StringIO"))
+      assertFalse(type.toString(), DebuggerBytes.isByteType(type, DebugLanguage.Python))
+    // .NET (and other languages) keep their rule: a class named Buffer is not bytes there
+    assertFalse(DebuggerBytes.isByteType("MyApp.Buffer"))
+    assertTrue(DebuggerBytes.isByteType("byte[]", DebugLanguage.Other))
   }
 }

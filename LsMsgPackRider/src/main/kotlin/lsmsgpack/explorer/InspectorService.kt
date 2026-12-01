@@ -1,11 +1,11 @@
 package lsmsgpack.explorer
 
-import com.intellij.ide.plugins.PluginManagerCore
+import com.intellij.ide.plugins.cl.PluginAwareClassLoader
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
-import com.intellij.openapi.extensions.PluginId
+import com.intellij.openapi.extensions.PluginDescriptor
 import com.intellij.openapi.util.SystemInfo
 import java.io.IOException
 import java.nio.file.Files
@@ -40,7 +40,11 @@ class InspectorService : Disposable {
   }
 
   companion object {
-    const val PluginIdText = "com.github.mlsomers.lsmsgpack-explorer"
+    /**
+     * This plugin, from the class loader the IDE loads its classes with (PluginManagerCore.getPlugin is internal API); null when they are not
+     * loaded as a plugin.
+     */
+    val pluginDescriptor: PluginDescriptor? get() = (InspectorService::class.java.classLoader as? PluginAwareClassLoader)?.pluginDescriptor
 
     fun getInstance(): InspectorService = service()
 
@@ -52,7 +56,7 @@ class InspectorService : Disposable {
 
     private fun bundledAssembly(property: String, folder: String, file: String, what: String): Path {
       System.getProperty(property)?.let { return Path.of(it) }
-      val plugin = PluginManagerCore.getPlugin(PluginId.getId(PluginIdText)) ?: throw IOException("The MsgPack Explorer plugin is not loaded.")
+      val plugin = pluginDescriptor ?: throw IOException("The MsgPack Explorer plugin is not loaded.")
       val assembly = plugin.pluginPath.resolve(folder).resolve(file)
       if (!Files.isRegularFile(assembly))
         throw IOException("$what is missing from the plugin: $assembly")
