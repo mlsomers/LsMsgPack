@@ -36,9 +36,20 @@ dependencies {
     // Rider's link providers of .NET values (RiderMsgPackLinkProvider, only registered in Rider)
     bundledModule("intellij.rider.debugger.shared")
     testFramework(TestFrameworkType.Platform)
+    // verifyPlugin: the checks of the Marketplace
+    pluginVerifier()
   }
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.opentest4j:opentest4j:1.3.0")
+}
+
+// Plain default methods in interfaces, no delegation stubs in the classes implementing the platform's Kotlin interfaces: the stubs call
+// each default method (ToolWindowFactory.isApplicable, getAnchor, manage...), which the plugin verifier reports as uses of deprecated
+// and experimental API
+kotlin {
+  compilerOptions {
+    jvmDefault = org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode.NO_COMPATIBILITY
+  }
 }
 
 intellijPlatform {
@@ -47,6 +58,21 @@ intellijPlatform {
     ideaVersion {
       sinceBuild = providers.gradleProperty("sinceBuild")
       untilBuild = provider { null }
+    }
+  }
+  // verifyPlugin (downloads the IDEs into the Gradle cache): IntelliJ IDEA as the Marketplace checks it (Rider's classes are missing there,
+  // lsmsgpack-rider.xml is optional) and Rider
+  pluginVerification {
+    // What the Marketplace rejects; the internal and experimental API of the debugger's links and actions has no public replacement
+    failureLevel = listOf(
+      org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
+      org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.INVALID_PLUGIN)
+    ides {
+      create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.IntellijIdea, providers.gradleProperty("verifyIdeaVersion"))
+      if (riderPath != null)
+        local(riderPath)
+      else
+        create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.Rider, providers.gradleProperty("platformVersion"))
     }
   }
   // Nothing in the settings to search for, and it starts the IDE during the build

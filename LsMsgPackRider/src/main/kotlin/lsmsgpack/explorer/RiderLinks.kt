@@ -21,7 +21,7 @@ class RiderMsgPackLinkProvider : RiderDebuggerLinkProvider {
     // The runtime type, e.g. System.Byte[] (List`1[[System.Byte, ...]] for generics: the display name then), the declared type while there
     // are no properties yet
     val type = (dotNet.objectProperties as? ObjectPropertiesProxy)?.instanceType ?: dotNet.objectProxy.declaredType ?: return null
-    if (!DebuggerBytes.isByteType(type.clrFullName) && !DebuggerBytes.isByteType(type.displayName))
+    if (!DebuggerBytes.isByteType(type.clrFullName, DebugLanguage.DotNet) && !DebuggerBytes.isByteType(type.displayName, DebugLanguage.DotNet))
       return null
     var other: XDebuggerTreeNodeHyperlink? = null
     for (provider in Providers.extensionList) {
@@ -39,9 +39,9 @@ class RiderMsgPackLinkProvider : RiderDebuggerLinkProvider {
   }
 }
 
-/** The .NET type of a value of Rider's debugger (the runtime type, else the declared one), e.g. byte[]; null for other values. Only called in Rider. */
-object RiderValueTypes {
-  fun typeOf(value: XValue): String? {
+/** [DotNetValueTypes] of Rider: the application service in lsmsgpack-rider.xml. */
+class RiderValueTypes : DotNetValueTypes {
+  override fun typeOf(value: XValue): String? {
     val dotNet = value as? IDotNetValue ?: return null
     val type = (dotNet.objectProperties as? ObjectPropertiesProxy)?.instanceType ?: dotNet.objectProxy.declaredType ?: return null
     return type.displayName.takeIf { it.isNotBlank() } ?: type.clrFullName
