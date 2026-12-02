@@ -9,7 +9,9 @@ REPO=$(git -C "$SRC" rev-parse --show-toplevel)
 git -C "$REPO" cat-file -e "$BASE_REF:LsMsgPack.Data" 2>/dev/null || { echo "$BASE_REF has no LsMsgPack.Data"; exit 1; }
 mkdir -p "$WORK"
 rm -rf "$WORK/baseline" && mkdir -p "$WORK/baseline"
-git -C "$REPO" archive "$BASE_REF" LsMsgPackCore LsMsgPack LsMsgPack.Data LsMsgPack.DataTests LsMsgPack.Analyzers LsMsgPack.Analyzers.CodeFixes CommonAssemblyInfo.cs Packaging.props | tar -x -C "$WORK/baseline"
+# The analyzers link the member rules of the generator (since the shared Roslyn rules)
+GENERATOR=""; [ -n "$(git -C "$REPO" ls-tree --name-only "$BASE_REF" LsMsgPack.Generator)" ] && GENERATOR=LsMsgPack.Generator
+git -C "$REPO" archive "$BASE_REF" LsMsgPackCore LsMsgPack LsMsgPack.Data LsMsgPack.DataTests LsMsgPack.Analyzers LsMsgPack.Analyzers.CodeFixes $GENERATOR CommonAssemblyInfo.cs Packaging.props | tar -x -C "$WORK/baseline"
 echo "$BASE_REF ($(git -C "$REPO" rev-parse --short "$BASE_REF"))" > "$WORK/baseline/REF"
 for v in new base; do
   ROOT=$REPO; [ $v = base ] && ROOT=$WORK/baseline

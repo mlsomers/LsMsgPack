@@ -22,11 +22,7 @@ namespace LsMsgPackDebug
       get {
         if (_truncatedLength > 0)
           return GetTypeId(_truncatedLength);
-#if !(SILVERLIGHT || WINDOWS_PHONE || NETFX_CORE || PORTABLE)
-        return GetTypeId(StrAsBytes.LongLength);
-#else
-        return GetTypeId(StrAsBytes.Length);
-#endif
+        return GetTypeId(encoding.GetByteCount(value)); // not the bytes themselves: the explorers ask it of every item they show
       }
     }
 
@@ -183,6 +179,14 @@ namespace LsMsgPackDebug
         long start;
         ReadEnds(data, len, BytesForKeptCharacters, out head, out tail, out start);
         SetEnds(head, tail, start, len);
+        return this;
+      }
+      if (len <= ShortStrings.MaxBufferedBytes)
+      {
+        ThrowWhenNotInData(data, len);
+        byte[] buffer = ShortStrings.Buffer;
+        ReadExactly(data, buffer, (int)len);
+        value = ShortStrings.Decode(buffer, (int)len, encoding);
         return this;
       }
       StrAsBytes = ReadBytes(data, len);

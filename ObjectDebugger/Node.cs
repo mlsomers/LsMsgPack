@@ -39,36 +39,95 @@ namespace ObjectDebugger
     /// </summary>
     public const string NestedError = "A nested item contains an error.";
 
+    /// <summary>
+    /// Set when the node is made, it decides what <see cref="_content"/> holds.
+    /// </summary>
     public ValueKind Kind;
 
     /// <summary>
-    /// The value of a leaf (an <see cref="MpExt"/> for an extension without a registered type).
+    /// The <see cref="Value"/> of a leaf, the <see cref="Elements"/> of an array or the <see cref="Entries"/> of a map: one field for the three
+    /// (a node per value of the data, alive during the whole reconstruction).
     /// </summary>
-    public object Value;
+    private object _content;
+
+    /// <summary>
+    /// The value of a leaf (an <see cref="MpExt"/> for an extension without a registered type), null for an array or map.
+    /// </summary>
+    public object Value
+    {
+      get { return IsContainer ? null : _content; }
+      set { _content = value; }
+    }
 
     /// <summary>
     /// Null when only the unpacked values were kept.
     /// </summary>
     public MsgPackItem Item;
 
-    public Node[] Elements;
+    /// <summary>
+    /// The elements of an array, null for other kinds.
+    /// </summary>
+    public Node[] Elements
+    {
+      get { return Kind == ValueKind.Array ? (Node[])_content : null; }
+      set { _content = value; }
+    }
 
-    public KeyValuePair<Node, Node>[] Entries;
+    /// <summary>
+    /// The entries of a map, null for other kinds.
+    /// </summary>
+    public KeyValuePair<Node, Node>[] Entries
+    {
+      get { return Kind == ValueKind.Map ? (KeyValuePair<Node, Node>[])_content : null; }
+      set { _content = value; }
+    }
+
+    /// <summary>
+    /// What only some nodes have.
+    /// </summary>
+    private sealed class Rare
+    {
+      public Node Target;
+      public string Error;
+    }
+
+    private Rare _rare;
 
     /// <summary>
     /// A <see cref="ValueKind.Reference"/>: the value it points to (<see cref="LinkReferences"/>), null when the path leads to no value before it.
     /// </summary>
-    public Node Target { get; set; }
+    public Node Target
+    {
+      get { return _rare?.Target; }
+      set
+      {
+        if (value != null || _rare != null)
+          (_rare ?? (_rare = new Rare())).Target = value;
+      }
+    }
 
     /// <summary>
     /// Why the data could not be read here (ContinueProcessingOnBreakingError reads on after an error).
     /// </summary>
-    public string Error { get; set; }
+    public string Error
+    {
+      get { return _rare?.Error; }
+      set
+      {
+        if (value != null || _rare != null)
+          (_rare ?? (_rare = new Rare())).Error = value;
+      }
+    }
 
     /// <summary>
     /// A slot of an array or map that an error cut off: the header claims it, the data was not read (the item keeps the slots the data could fill).
     /// </summary>
     public bool Unread;
+
+    /// <summary>
+    /// A reference points to this value (<see cref="LinkReferences"/>): the reconstruction keeps the object made of it.
+    /// </summary>
+    public bool IsTarget;
 
     public bool IsContainer
     {
@@ -174,9 +233,47 @@ namespace ObjectDebugger
       if (item is MpReference)
         return new Node() { Kind = ValueKind.Reference, Value = item, Item = item };
 
-      // The same as MsgPackItem.UnpackedValue: an extension without a registered type keeps its type specifier
-      object value = item.GetType() == typeof(MpExt) ? item : item.Value;
+      object value = ValueOfItem(item);
       return new Node() { Kind = KindOf(value), Value = value, Item = item };
+    }
+
+    /// <summary>
+    /// The <see cref="Kind"/> of the node <see cref="FromItem"/> makes of the item, without making the nodes (keep the two equal).
+    /// </summary>
+    public static ValueKind KindOfItem(MsgPackItem item)
+    {
+      while (true)
+      {
+        if (item is null)
+          return ValueKind.Nil;
+        if (item is MpError error)
+        {
+          if (error.PartialItem is null)
+            return ValueKind.Error;
+          item = error.PartialItem;
+          continue;
+        }
+        if (item is IMpCompressed compressed)
+        {
+          item = compressed.Body;
+          continue;
+        }
+        if (item is MpArray || item is MpRoot)
+          return ValueKind.Array;
+        if (item is MpMap)
+          return ValueKind.Map;
+        if (item is MpReference)
+          return ValueKind.Reference;
+        return KindOf(ValueOfItem(item));
+      }
+    }
+
+    /// <summary>
+    /// The <see cref="Value"/> of the node <see cref="FromItem"/> makes of a leaf: an extension without a registered type keeps its type specifier (as <c>MsgPackItem.UnpackedValue</c>).
+    /// </summary>
+    public static object ValueOfItem(MsgPackItem item)
+    {
+      return item.GetType() == typeof(MpExt) ? item : item.Value;
     }
 
     /// <param name="value">An unpacked value: object[] for arrays, KeyValuePair&lt;object, object&gt;[] for maps</param>
@@ -234,20 +331,24 @@ namespace ObjectDebugger
     {
       if (body?.Item is null)
         return;
-      Dictionary<MsgPackItem, Node> byItem = null;
       List<Node> references = null;
-      Collect(body, ref byItem, ref references);
+      CollectReferences(body, ref references);
       if (references is null)
-        return;
+        return; // most data has none: no dictionary of all containers
+      Dictionary<MsgPackItem, Node> byItem = new Dictionary<MsgPackItem, Node>();
+      CollectContainers(body, byItem);
       for (int t = 0; t < references.Count; t++)
       {
         MsgPackItem target = ((MpReference)references[t].Item).FindTarget(body.Item);
         if (target != null && byItem.TryGetValue(target, out Node node))
+        {
           references[t].Target = node;
+          node.IsTarget = true;
+        }
       }
     }
 
-    private static void Collect(Node node, ref Dictionary<MsgPackItem, Node> byItem, ref List<Node> references)
+    private static void CollectReferences(Node node, ref List<Node> references)
     {
       if (node.Kind == ValueKind.Reference)
       {
@@ -256,18 +357,32 @@ namespace ObjectDebugger
       }
       if (!node.IsContainer || node.Item is null)
         return;
-      if (byItem is null)
-        byItem = new Dictionary<MsgPackItem, Node>();
-      byItem[node.Item] = node;
       if (node.Kind == ValueKind.Array)
       {
         for (int t = 0; t < node.Elements.Length; t++)
-          Collect(node.Elements[t], ref byItem, ref references);
+          CollectReferences(node.Elements[t], ref references);
       }
       else
       {
         for (int t = 0; t < node.Entries.Length; t++)
-          Collect(node.Entries[t].Value, ref byItem, ref references);
+          CollectReferences(node.Entries[t].Value, ref references);
+      }
+    }
+
+    private static void CollectContainers(Node node, Dictionary<MsgPackItem, Node> byItem)
+    {
+      if (!node.IsContainer || node.Item is null)
+        return;
+      byItem[node.Item] = node;
+      if (node.Kind == ValueKind.Array)
+      {
+        for (int t = 0; t < node.Elements.Length; t++)
+          CollectContainers(node.Elements[t], byItem);
+      }
+      else
+      {
+        for (int t = 0; t < node.Entries.Length; t++)
+          CollectContainers(node.Entries[t].Value, byItem);
       }
     }
 

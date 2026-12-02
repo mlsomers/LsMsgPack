@@ -1,6 +1,6 @@
 ﻿---
 name: lsmsgpack-perf
-description: Measure and verify performance changes to the LsMsgPackDebug and LsMsgPack serializers (and LsMsgPack.Core and the web formatters they share). Use before and after optimizing or refactoring anything in LsMsgPackDebug, LsMsgPack, LsMsgPackCore or the formatters (packing, unpacking, the indexed schema, property access, caches), to profile with perf, to A/B benchmark against master and to prove the serialized bytes and round trips are unchanged.
+description: Measure and verify performance changes to the LsMsgPackDebug and LsMsgPack serializers (and LsMsgPack.Core and the web formatters they share), and to what the explorers do when they open data (LsMsgPack.Inspector, ObjectDebugger). Use before and after optimizing or refactoring anything in LsMsgPackDebug, LsMsgPack, LsMsgPackCore, the formatters (packing, unpacking, the indexed schema, property access, caches), ObjectDebugger or LsMsgPack.Inspector, to profile with perf, to A/B benchmark against master and to prove the serialized bytes, round trips and the explorers' models are unchanged.
 ---
 
 # Performance work on LsMsgPack
@@ -91,6 +91,25 @@ dotnet <work dir>/bench-new/bin/Release/net8.0/bench-new.dll allocs stream-read 
 ```
 
 `DataBench.cs` (its header lists the modes): `MsgPackDataReader` over a dump, `ReadRows`/`SerializeRows`/`WriteTable` on the tests' in-memory reader, and `WriteObject`/`ReadObject`(`Async`) per element of a head's body against `Serialize`/`Deserialize` of the whole list. It discards results (no retention), so its numbers are lower than `BenchmarkRows` (the docs' numbers), which keeps the lists of a pass. The equivalence of the stream bytes is checked by the tests (`StreamWriterReaderTests`, `StreamReaderAsyncTests`, `SerializeRowsTests`), not by a harness.
+
+## The explorers (`scripts/explorer/`)
+
+What the explorers do when they open data: `InspectorDocument.Load` (the Avalonia explorer and the VS Code/Rider server `LsMsgPackInspector`): `UnpackMultiple` with `PreservePackages`, the tree model (properties of the displayed items), `MsgPackValidation` of the displayed items, `ObjectAssessment`, the reconstruction (`RootObject`) and `PayloadValidation`, the objects model. The data: 2000 invoices indexed (3.3 MB) and as maps with names (6.1 MB), 20000 small dictionaries (0.8 MB), 20000 invoices (34 MB), `AllSmallTypes.MsgPack`; written once into `<work dir>/explorer-data` by the new build.
+
+```bash
+.claude/skills/lsmsgpack-perf/scripts/limit.sh -m 3G .claude/skills/lsmsgpack-perf/scripts/explorer/setup.sh <work dir> [base ref]   # explorer-new and explorer-base, the data
+.claude/skills/lsmsgpack-perf/scripts/limit.sh -m 8G .claude/skills/lsmsgpack-perf/scripts/explorer/compare.sh <work dir>         # LoadResult (JSON), searches, assessments of ~18 payloads x 3 limits x "keep processing": must stay identical
+.claude/skills/lsmsgpack-perf/scripts/limit.sh -m 6G .claude/skills/lsmsgpack-perf/scripts/explorer/ab.sh <work dir> 8 2         # alternating base/new, ms per Load (limit 1000 and none)
+dotnet <work dir>/explorer-new/bin/Release/net8.0/explorer-new.dll phases <work dir>/explorer-data 2   # medians per phase
+dotnet <work dir>/explorer-new/bin/Release/net8.0/explorer-new.dll alloc <work dir>/explorer-data     # MB allocated and kept alive per phase
+dotnet <work dir>/explorer-new/bin/Release/net8.0/explorer-new.dll types <work dir>/explorer-data inv-names   # allocations by type per phase
+dotnet <work dir>/explorer-new/bin/Release/net8.0/explorer-new.dll stall <work dir>/explorer-data inv-indexed 1000 15   # longest gaps of a 1 ms ticker thread (a UI thread's view)
+```
+
+- **The GC is most of a load.** The tree survives while it is built, so every gen0 and gen1 collection copies what was built since the last one; with background GC (the default) the gen0 budget is capped at about 6 MB. A load of the indexed invoices (1000 items displayed) took ~410 ms, ~190 ms with `DOTNET_GCgen0size=0x20000000`. Count what stays alive (`alloc`), not only what is allocated: the item tree (14-15 bytes per byte of data), the `Node`s and the reconstructed objects (dropped after the load, but alive through it).
+- `DOTNET_GCgen0size` works only as an environment variable (not as `System.GC.Gen0Size` or `GCgen0size` in runtimeconfig.json), `GCSettings.LatencyMode = Batch` at runtime changes nothing. `System.GC.Concurrent: false` (`ConcurrentGarbageCollection`) halves a load but stalls a UI thread for the length of each collection (140 ms with 0.8 MB of data, 1.4-1.7 s with 34 MB) and grows the peak memory (200 MB to 990 MB RSS for 0.8 MB of data): not for the Avalonia explorer, and not clearly worth it for the servers.
+- With no display limit the time goes to the tree model: properties (`PropModel`) and `ToString` of every item.
+- Profile with `perf` as below, `load <dir> <file> <limit> <seconds>` runs Load in a loop; with a big gen0 the profile shows the code instead of the GC.
 
 ## Pitfalls
 

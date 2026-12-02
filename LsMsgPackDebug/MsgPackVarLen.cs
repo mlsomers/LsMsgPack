@@ -454,7 +454,7 @@ namespace LsMsgPackDebug {
           : MsgPackOptions.TooLong("a binary value or extension", len, _settings._maxBinLength, nameof(MsgPackSettings) + "." + nameof(MsgPackSettings.MaxBinLength)));
     }
 
-    private static void ThrowWhenNotInData(Stream data, long len) {
+    internal static void ThrowWhenNotInData(Stream data, long len) {
       if(data.CanSeek && len > data.Length - data.Position) {
         // What reading would do (consume the rest, then fail), without allocating the claimed length first
         long left = data.Length - data.Position;

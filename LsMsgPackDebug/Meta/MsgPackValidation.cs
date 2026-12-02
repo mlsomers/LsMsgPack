@@ -1,4 +1,5 @@
 ﻿using LsMsgPack;
+using System;
 using System.Collections.Generic;
 using LsMsgPackDebug.Types.Extensions;
 
@@ -9,25 +10,44 @@ namespace LsMsgPackDebug
 
         public static ValidationItem[] ValidateItem(MsgPackItem item, long displayLimit)
         {
-            List<ValidationItem> issues = new List<ValidationItem>();
-            if (item is MpHubPrefix || item is MpHubHandshake) return issues.ToArray(); // a SignalR length prefix (VarInt) and the handshake (JSON) are no MsgPack
+            // One list per thread: the hosts validate every item they show and most have no issue, a list per item would be most of what validating allocates
+            List<ValidationItem> issues = _issues ?? (_issues = new List<ValidationItem>());
+            issues.Clear();
+            ValidationItem[] result = Validate(item, issues, displayLimit);
+            issues.Clear(); // keeps no items alive
+            return result;
+        }
+
+        [ThreadStatic]
+        private static List<ValidationItem> _issues;
+
+        private static ValidationItem[] ToArray(List<ValidationItem> issues)
+        {
+            return issues.Count == 0 ? NoIssues : issues.ToArray();
+        }
+
+        private static readonly ValidationItem[] NoIssues = new ValidationItem[0];
+
+        private static ValidationItem[] Validate(MsgPackItem item, List<ValidationItem> issues, long displayLimit)
+        {
+            if (item is MpHubPrefix || item is MpHubHandshake) return ToArray(issues); // a SignalR length prefix (VarInt) and the handshake (JSON) are no MsgPack
             if (item is MpInt) ValidateInt(item, issues);
             else if (item is MpError) ValidateError((MpError)item, issues);
             else if (item is MsgPackVarLen)
             {
                 if (((MsgPackVarLen)item).IsTruncated)
-                    return issues.ToArray(); // only its ends are known
+                    return ToArray(issues); // only its ends are known
                 if (((MsgPackVarLen)item).LengthUnknown)
                 {
                     issues.Add(new ValidationItem(item, ValidationSeverity.Comment, 0, "Written without its length (0xC1 escape sequences, as proposed in msgpack/msgpack#347 for streams): only readers that know the proposal read it, other MsgPack readers refuse it."));
                     if (item is MpMap) ValidateMap(item, issues, displayLimit);
-                    return issues.ToArray(); // the length bytes of the type id do not apply
+                    return ToArray(issues); // the length bytes of the type id do not apply
                 }
-                if (ValidateVarLength((MsgPackVarLen)item, issues)) return issues.ToArray(); // no use validating child aspects
+                if (ValidateVarLength((MsgPackVarLen)item, issues)) return ToArray(issues); // no use validating child aspects
                 if (item is MpMap) ValidateMap(item, issues, displayLimit);
                 else if (item is MpExt) ValidateExt((MpExt)item, issues);
             }
-            return issues.ToArray();
+            return ToArray(issues);
         }
 
         /// <summary>
