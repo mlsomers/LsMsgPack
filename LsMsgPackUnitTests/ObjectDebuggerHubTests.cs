@@ -48,11 +48,7 @@ namespace LsMsgPackUnitTests
 
     private static MpRoot Read(byte[] data, bool hub = true)
     {
-#if KEEPTRACK
       return MsgPackItem.UnpackMultiple(data, new MsgPackSettings() { ReadHubMessages = hub, PreservePackages = true });
-#else
-      return MsgPackItem.UnpackMultiple(data, new MsgPackSettings() { ReadHubMessages = hub });
-#endif
     }
 
     [TestMethod]
@@ -77,13 +73,11 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual("target", invocation.FieldName(3));
       Assert.AreEqual("result", ((MpHubMessage)root[5]).FieldName(4));
       Assert.AreEqual(frames[2].Length, ((MpHubPrefix)root[2]).MessageLength);
-#if KEEPTRACK
       Assert.AreEqual(frames[2].Offset, root[2].StoredOffset);
       Assert.AreEqual(2, root[2].StoredLength);
       Assert.AreEqual(frames[2].Offset + 2, root[3].StoredOffset);
       Assert.AreEqual(frames[2].Length, root[3].StoredLength);
       Assert.AreEqual(0, MsgPackValidation.ValidateItem(root[2], 0).Length, "a prefix is no MsgPack integer");
-#endif
     }
 
     [TestMethod]
@@ -176,11 +170,7 @@ namespace LsMsgPackUnitTests
         ComplexObject item = (ComplexObject)((ComplexObject)objects.Members[2]).Members.Single(m => m.Name == "item");
         Assert.AreEqual("Rex", item.Members.Single(m => m.Name == "Name").Value, "[nil, value]: without a schema");
 
-#if KEEPTRACK
         Assert.AreEqual(3, RootObject.FindSchemaItems(root).Count, "the maps in front of the owner, the 7 and the pets");
-#else
-        Assert.AreEqual(0, RootObject.FindSchemaItems(root).Count, "without KEEPTRACK the values in a message have no items");
-#endif
         Assert.AreEqual(ObjectConfidence.Certain, ObjectAssessment.Assess(root).Confidence);
       }
     }
@@ -218,22 +208,10 @@ namespace LsMsgPackUnitTests
       for (int t = 0; t < plain.Count; t++)
       {
         Assert.IsNull(HubCapture.Recognize(plain[t]), $"data {t}");
-        MpRoot read;
-        try
-        {
-          read = Read(plain[t]);
-        }
-        catch (MsgPackException) // read as usual, and the rest of a capture is no valid MsgPack either (without KEEPTRACK an error throws)
-        {
-          continue;
-        }
+        MpRoot read = Read(plain[t]); // read as usual (the rest of a capture is no valid MsgPack either: error items)
         Assert.IsFalse(read.Any(i => i is MpHubMessage || i is MpHubPrefix), $"data {t}");
       }
-#if KEEPTRACK
       Assert.IsFalse(Read(capture, false).Any(i => i is MpHubMessage), "off by default"); // read as plain MsgPack: a prefix of 2 bytes sends it astray
-#else
-      Assert.ThrowsExactly<MsgPackException>(() => Read(capture, false), "off by default, read as plain MsgPack: a prefix of 2 bytes sends it astray");
-#endif
     }
   }
 }

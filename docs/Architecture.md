@@ -5,7 +5,7 @@
 | Project (folder) | Assembly / package | What it is |
 |---|---|---|
 | `LsMsgPackCore` | `LsMsgPack.Core` | What both serializers share and what doesn't depend on MsgPack items: the format settings (`MsgPackOptions`), media types, the indexed schema and its `SchemaStore`, property metadata and accessors, type resolvers, attributes and filters. |
-| `LsMsgPackDebug` | `LsMsgPackDebug` | The original serializer and parser. It turns objects into a tree of MsgPack items (`MsgPackItem`, `Types/`) and that tree into bytes, and back. Built with `KEEPTRACK` (the `DebugKeepTrack` / `ReleaseKeepTrack` configurations), the items remember their offsets and lengths and errors become items instead of exceptions, which is what the explorer tools use. |
+| `LsMsgPackDebug` | `LsMsgPackDebug` | The original serializer and parser. It turns objects into a tree of MsgPack items (`MsgPackItem`, `Types/`) and that tree into bytes, and back. The items remember their offsets and lengths and errors are items (the serializer throws them), which is what the explorer tools and debuggers of your own use. |
 | `LsMsgPack` | `LsMsgPack` | The fast serializer. It writes the same bytes and reads the same values as LsMsgPackDebug with the same settings, without the item tree (typed writers and readers per type). Also has the options for other libraries (`LsMsgPackPresets`) and what the web formatters share (`Http/`). |
 | `LsMsgPackFormatters` | `LsMsgPack.AspNetCore` | Input and output formatters for ASP.NET Core, see [WebFormatters.md](WebFormatters.md). |
 | `LsMsgPackWebApiFormatters` | `LsMsgPack.AspNet.WebApi` | `MediaTypeFormatter` for ASP.NET Web API 2 and `HttpClient`, and the client side of the schema negotiation (`LsMsgPackSchemaHandler`). |
@@ -16,7 +16,7 @@
 | `LsMsgPackFiddlerInspector` | `LsMsgPackFiddlerInspector.dll` | A tiny wrapper that makes MsgPack Explorer a Fiddler Inspector. |
 | `LsMsgPackVisualStudioPlugin` | Visual Studio extension | MsgPack Explorer as a debugger visualizer for `byte[]`, `List<byte>`, streams and more. |
 | `ObjectDebugger` | `ObjectDebugger.dll` | Rebuilds the objects of a payload without their types (type and property names from the indexed schema), and the search of the explorers. Used by MsgPack Explorer and the VS Code extension. |
-| `LsMsgPack.Inspector` | `LsMsgPack.Inspector.dll` (not packed) | `InspectorDocument`: what the explorers show (tree, offsets, hex colors, property grid, validation, objects, search) as a model without a UI, read with LsMsgPackDebug (KEEPTRACK) and ObjectDebugger. |
+| `LsMsgPack.Inspector` | `LsMsgPack.Inspector.dll` (not packed) | `InspectorDocument`: what the explorers show (tree, offsets, hex colors, property grid, validation, objects, search) as a model without a UI, read with LsMsgPackDebug and ObjectDebugger. |
 | `LsMsgPackVsCode` | VS Code extension | MsgPack Explorer for VS Code (TypeScript webview), for values of the debugged program and `.msgpack` files. `Server/` (`LsMsgPackInspector`, net8.0) answers the webview's requests with `LsMsgPack.Inspector`. See its [README](../LsMsgPackVsCode/README.md). |
 | `LsMsgPackMcpServer` | `LsMsgPackMcp` (.NET tool `lsmsgpack-mcp`) | MsgPack for AI agents: an MCP server and command line tool that decode payloads into text (with ObjectDebugger), and read bytes from the debugger of VS Code or Visual Studio through their extensions. See [Mcp.md](Mcp.md). |
 | `MicroFramework` | | An old copy of the sources for the .NET Micro Framework. It doesn't link the current library files. |

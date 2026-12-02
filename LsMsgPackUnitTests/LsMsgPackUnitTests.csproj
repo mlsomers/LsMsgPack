@@ -3,12 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Library</OutputType>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
-  </PropertyGroup>
-
-  <!-- Tests of what only exists in the KeepTrack builds of the library (validation) -->
-  <PropertyGroup Condition="$(Configuration.EndsWith('KeepTrack'))">
-    <DefineConstants>$(DefineConstants);KEEPTRACK</DefineConstants>
+    <Configurations>Debug;Release</Configurations>
   </PropertyGroup>
 
   <ItemGroup>

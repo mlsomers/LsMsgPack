@@ -203,9 +203,9 @@ namespace LsMsgPackMcpServerTests
         ["type"] = "McpInvoice"
       });
       TestContext.WriteLine(text);
-      AssertContains(text, "Reading failed: the data has an error, the reading stopped there.");
+      AssertContains(text, "Reading failed: MsgPackException: Error while reading data: Unexpected end of data: the value claims 16 bytes, the data has 10 left.");
       AssertContains(text, "The data has an error (msgpack_decode with doc doc1 shows the values around it):\n  Error at 0x");
-      AssertContains(text, "(Reference): Error while reading data. (Unexpected end of data.)");
+      AssertContains(text, "(Reference): Error while reading data. (Unexpected end of data: the value claims 16 bytes, the data has 10 left.)");
       Assert.IsFalse(text.Contains("PartialItem", StringComparison.Ordinal), text);
       Assert.IsLessThan(text.IndexOf("Not applied:", StringComparison.Ordinal), text.IndexOf("Error at 0x", StringComparison.Ordinal));
     }

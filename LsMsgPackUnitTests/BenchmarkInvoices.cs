@@ -405,10 +405,6 @@ namespace LsMsgPackUnitTests
 
     private void Benchmark(string operation, Func<ICandidate, Invoice[], TimeSpan> measure)
     {
-      // PreservePackages only exists when LsMsgPackDebug is compiled with KEEPTRACK (DebugKeepTrack / ReleaseKeepTrack), the debugging overhead would skew the results
-      if (typeof(MsgPackSettings).GetProperty("PreservePackages") != null)
-        Assert.Inconclusive("LsMsgPackDebug is compiled with KEEPTRACK, run the benchmark using the Release (or Debug) configuration.");
-
       Invoice[] invoices = CreateInvoices(InvoiceCount);
       ICandidate[] candidates = CreateCandidates();
 

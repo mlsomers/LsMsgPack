@@ -3,7 +3,7 @@
   <!-- The source generator of LsMsgPack (see docs/SourceGenerator.md). Runs inside the compiler: netstandard2.0, packed into the LsMsgPack package (analyzers/dotnet/cs) by LsMsgPack.csproj, not a package of its own. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Configurations>Debug;Release</Configurations>
     <!-- The generator is not limited to C# 7.3 (it is not loaded by .NET Framework applications): records for the equatable models of the incremental pipeline -->
     <LangVersion>12</LangVersion>
     <Nullable>disable</Nullable>

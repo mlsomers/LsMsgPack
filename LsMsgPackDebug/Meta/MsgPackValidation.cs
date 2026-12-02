@@ -1,5 +1,4 @@
 ﻿using LsMsgPack;
-#if KEEPTRACK
 using System.Collections.Generic;
 using LsMsgPackDebug.Types.Extensions;
 
@@ -376,4 +375,3 @@ namespace LsMsgPackDebug
         }
     }
 }
-#endif

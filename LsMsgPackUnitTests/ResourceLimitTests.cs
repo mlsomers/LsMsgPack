@@ -44,22 +44,11 @@ namespace LsMsgPackUnitTests
       public byte[] Data { get; set; }
     }
 
-    private static bool KeepTrack
-    {
-      get { return typeof(MsgPackSettings).GetProperty("PreservePackages") != null; }
-    }
-
     /// <summary>
-    /// The data is refused: a MsgPackException (LsMsgPackDebug under KEEPTRACK: an MpError item, as for MaxDepth).
+    /// The data is refused: a MsgPackException.
     /// </summary>
     private void Refused<T>(byte[] bytes, MsgPackSettings settings, string message = null)
     {
-      if (KeepTrack && Serializer is DebugSerializer) // errors become MpError items instead of exceptions
-      {
-        if (!settings.UseIndexedSchema) // the schema is the first item there
-          Assert.AreEqual("MpError", MsgPackItem.Unpack(new System.IO.MemoryStream(bytes), settings).GetType().Name);
-        return;
-      }
       MsgPackException ex = Assert.Throws<MsgPackException>(() => Serializer.Deserialize<T>(bytes, settings));
       if (message != null)
         StringAssert.Contains(ex.Message, message);
@@ -234,8 +223,6 @@ namespace LsMsgPackUnitTests
     [TestMethod]
     public void MaxObjects_CopiesOfKeptValues()
     {
-      if (KeepTrack && Serializer is DebugSerializer)
-        return; // errors become MpError items
       MsgPackSettings settings = new MsgPackSettings() { ObjectLayout = ObjectLayout.Map, UseIndexedSchema = false, ReferenceHandling = ReferenceHandling.Preserve };
       byte[] bytes = Serializer.Serialize(new ReferenceTests.RfChained() { Name = "c", Chain = ReferenceTests.Chain(4) }, settings); // 16 copies of 100 numbers when kept
       int shared = LeastMaxObjects<ReferenceTests.RfChained>(bytes, settings);

@@ -57,10 +57,9 @@ namespace LsMsgPackDebug
       get { return _plain ?? (_plain = new MsgPackReference((byte[])Value, null)); }
     }
 
-#if KEEPTRACK
     /// <summary>
     /// The item of the value this reference points to (for the explorers: a link to it), followed from <paramref name="body"/>, the root value of the payload (after the schema:
-    /// the last item of an <see cref="MpRoot"/>; KEEPTRACK, which keeps the items of arrays and maps). Null when the path leads to no value of the read items, or to one that does not come before the reference (not valid).
+    /// the last item of an <see cref="MpRoot"/>; the items of arrays and maps with PreservePackages). Null when the path leads to no value of the read items, or to one that does not come before the reference (not valid).
     /// </summary>
     public MsgPackItem FindTarget(MsgPackItem body)
     {
@@ -107,7 +106,6 @@ namespace LsMsgPackDebug
       }
       return null;
     }
-#endif
 
     public override string ToString()
     {

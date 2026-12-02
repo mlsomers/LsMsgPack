@@ -1,4 +1,5 @@
-﻿using LsMsgPack.Generated;
+﻿using LsMsgPack.CodeAnalysis;
+using LsMsgPack.Generated;
 using LsMsgPack.Generator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -1203,9 +1204,9 @@ End Namespace
       IFieldSymbol[] fields = all.GetTypeByMetadataName("VbModels.Model").GetMembers().OfType<IFieldSymbol>().ToArray();
       foreach (string generated in new[] { "_Auto", "ChangedEvent", "_Source", "$STATIC$Counter$2008$count", "$STATIC$CounterInit$2008$started$Init" })
         Assert.Contains(generated, fields.Select(f => f.Name).ToArray(), "the fields VB generates (the test's premise)");
-      CollectionAssert.AreEqual(new[] { "_secret" }, fields.Where(f => TypeWalker.IsFieldCandidate(f, LsMsgPackGenerator.FieldsAttributed)).Select(f => f.Name).ToArray(), "Attributed");
-      CollectionAssert.AreEqual(new[] { "Field", "_secret" }, fields.Where(f => TypeWalker.IsFieldCandidate(f, LsMsgPackGenerator.FieldsPublic)).Select(f => f.Name).ToArray(), "Public");
-      CollectionAssert.AreEqual(new[] { "Field", "_private", "_secret" }, fields.Where(f => TypeWalker.IsFieldCandidate(f, LsMsgPackGenerator.FieldsAll)).Select(f => f.Name).ToArray(), "All");
+      CollectionAssert.AreEqual(new[] { "_secret" }, fields.Where(f => MemberRules.IsFieldCandidate(f, MemberRules.FieldsAttributed)).Select(f => f.Name).ToArray(), "Attributed");
+      CollectionAssert.AreEqual(new[] { "Field", "_secret" }, fields.Where(f => MemberRules.IsFieldCandidate(f, MemberRules.FieldsPublic)).Select(f => f.Name).ToArray(), "Public");
+      CollectionAssert.AreEqual(new[] { "Field", "_private", "_secret" }, fields.Where(f => MemberRules.IsFieldCandidate(f, MemberRules.FieldsAll)).Select(f => f.Name).ToArray(), "All");
 
       GeneratorHarness.Result result = GeneratorHarness.Run(@"
 [assembly: LsMsgPack.LsMsgPackGenerate(Fields = LsMsgPack.TypeResolving.Filters.SerializedFields.All)]
@@ -1259,11 +1260,11 @@ namespace V
     [TestMethod]
     public void ParseFields()
     {
-      Assert.AreEqual(0, LsMsgPackGenerator.ParseFields(" none ", 1));
-      Assert.AreEqual(1, LsMsgPackGenerator.ParseFields("Attributed", 0));
-      Assert.AreEqual(2, LsMsgPackGenerator.ParseFields("PUBLIC", 1));
-      Assert.AreEqual(3, LsMsgPackGenerator.ParseFields("all", 1));
-      Assert.AreEqual(1, LsMsgPackGenerator.ParseFields("nonsense", 1));
+      Assert.AreEqual(0, MemberRules.ParseFields(" none ", 1));
+      Assert.AreEqual(1, MemberRules.ParseFields("Attributed", 0));
+      Assert.AreEqual(2, MemberRules.ParseFields("PUBLIC", 1));
+      Assert.AreEqual(3, MemberRules.ParseFields("all", 1));
+      Assert.AreEqual(1, MemberRules.ParseFields("nonsense", 1));
     }
 
     [TestMethod]

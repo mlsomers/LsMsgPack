@@ -5,7 +5,7 @@
     <TargetFramework>net472</TargetFramework>
     <OutputType>Library</OutputType>
     <IsPackable>false</IsPackable>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Configurations>Debug;Release</Configurations>
   </PropertyGroup>
 
   <ItemGroup>

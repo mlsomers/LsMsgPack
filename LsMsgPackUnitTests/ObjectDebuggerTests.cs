@@ -144,14 +144,11 @@ namespace LsMsgPackUnitTests
     }
 
     /// <summary>
-    /// Unpacks the way the explorer does (with KEEPTRACK the items of arrays and maps are kept, so the values refer to their items).
+    /// Unpacks the way the explorer does (the items of arrays and maps are kept, so the values refer to their items).
     /// </summary>
     private static RootObject Reconstruct(byte[] bytes, SchemaStore store = null)
     {
-      MsgPackSettings settings = new MsgPackSettings();
-      PropertyInfo preserve = typeof(MsgPackSettings).GetProperty("PreservePackages"); // only with KEEPTRACK
-      if (preserve != null)
-        preserve.SetValue(settings, true);
+      MsgPackSettings settings = new MsgPackSettings() { PreservePackages = true };
 
       RootObject root = new RootObject();
       root.Reconstruct(MsgPackItem.UnpackMultiple(bytes, settings), store);
@@ -442,9 +439,8 @@ namespace LsMsgPackUnitTests
       AssertValue("Rex", dog, nameof(OdDog.Name));
     }
 
-#if KEEPTRACK
     /// <summary>
-    /// LsMsgPack's DateTime (extension type 6, DateTimeFormat.Native) is described as a DateTime, a timestamp as a timestamp (the items are kept with KEEPTRACK only).
+    /// LsMsgPack's DateTime (extension type 6, DateTimeFormat.Native) is described as a DateTime, a timestamp as a timestamp (the items are kept with PreservePackages).
     /// </summary>
     [TestMethod]
     public void DateTimes_NativeAndTimestamp()
@@ -507,7 +503,6 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(nameof(OdLine), Complex(Complex(root, "Lines"), "[1]").Type);
       Assert.AreEqual(0, root.Warnings.Count, string.Join(Environment.NewLine, root.Warnings)); // "No value was matched with these types of the schema: OdLine"
     }
-#endif
 
     [TestMethod]
     public void MapsWithoutSchema()
@@ -777,9 +772,6 @@ namespace LsMsgPackUnitTests
       Assert.IsNotNull(root.FirstItemRef);
       Assert.IsNotNull(root.LastItemRef);
 
-      if (typeof(MsgPackSettings).GetProperty("PreservePackages") is null)
-        return; // without KEEPTRACK the items of arrays and maps are not kept
-
       PrimitiveObject customer = Member(root, "Customer");
       Assert.IsInstanceOfType(customer.FirstItemRef, typeof(MpInt)); // the key: the property index
       Assert.IsInstanceOfType(customer.LastItemRef, typeof(MpString));
@@ -792,11 +784,7 @@ namespace LsMsgPackUnitTests
     [TestMethod]
     public void SearchItems()
     {
-      MsgPackSettings settings = new MsgPackSettings();
-      PropertyInfo preserve = typeof(MsgPackSettings).GetProperty("PreservePackages");
-      if (preserve is null)
-        return; // without KEEPTRACK the items of arrays and maps are not kept, only the root's own items are searched
-      preserve.SetValue(settings, true);
+      MsgPackSettings settings = new MsgPackSettings() { PreservePackages = true };
       MpRoot data = MsgPackItem.UnpackMultiple(MsgPackSerializer.Serialize(CreateInvoice(), Settings(ObjectLayout.Map, true)), settings);
 
       List<MsgPackItem> Find(string text, bool matchCase = false)
@@ -890,10 +878,7 @@ namespace LsMsgPackUnitTests
 
     private static ObjectAssessment AssessBytes(byte[] bytes)
     {
-      MsgPackSettings settings = new MsgPackSettings();
-      PropertyInfo preserve = typeof(MsgPackSettings).GetProperty("PreservePackages"); // only with KEEPTRACK
-      if (preserve != null)
-        preserve.SetValue(settings, true);
+      MsgPackSettings settings = new MsgPackSettings() { PreservePackages = true };
 
       // As the explorers pass it: a single item when there is only one
       MpRoot root = MsgPackItem.UnpackMultiple(bytes, settings);

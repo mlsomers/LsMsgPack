@@ -1,7 +1,5 @@
-﻿#if KEEPTRACK
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Xml.Serialization;
-#endif
 
 namespace LsMsgPackDebug
 {
@@ -23,12 +21,10 @@ namespace LsMsgPackDebug
     /// <summary>
     /// A Completion's result kind (1 error, 2 void, 3 a result), 0 for the other message types: it names the fifth field (<see cref="HubCapture.FieldName"/>).
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("SignalR")]
     [DisplayName("Result kind")]
     [Description("A Completion's result kind: 1 an error, 2 void, 3 a result.")]
-#endif
     public int ResultKind { get; private set; }
 
     /// <summary>
@@ -42,39 +38,31 @@ namespace LsMsgPackDebug
     /// <summary>
     /// The message type (1 Invocation ... 9 Sequence).
     /// </summary>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("SignalR")]
     [DisplayName("Message type")]
     [Description("The type of the hub message (1 Invocation, 2 StreamItem, 3 Completion, 4 StreamInvocation, 5 CancelInvocation, 6 Ping, 7 Close, 8 Ack, 9 Sequence).")]
-#endif
     public int MessageType { get; private set; }
 
-#if KEEPTRACK
     [XmlIgnore]
     [Category("SignalR")]
     [DisplayName("Message")]
     [Description("The name of the message type.")]
-#endif
     public string MessageTypeName
     {
       get { return HubCapture.MessageTypeName(MessageType); }
     }
 
-#if KEEPTRACK
     [XmlIgnore]
     [Category("SignalR")]
     [DisplayName("Invocation id")]
     [Description("The id of the invocation (null for an invocation that expects no answer).")]
-#endif
     public string InvocationId { get; private set; }
 
-#if KEEPTRACK
     [XmlIgnore]
     [Category("SignalR")]
     [DisplayName("Target")]
     [Description("The hub method or client method an invocation calls.")]
-#endif
     public string Target { get; private set; }
 
     /// <summary>

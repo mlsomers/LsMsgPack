@@ -203,11 +203,7 @@ namespace LsMsgPackUnitTests
     {
       MsgPackSettings withoutSchema = new MsgPackSettings() { UseIndexedSchema = false };
       byte[] tooLate = new byte[] { (byte)MsgPackTypeId.MpFExt8, 6, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
-#if KEEPTRACK
-      Assert.Throws<Exception>(() => Serializer.Deserialize<DateTime>(tooLate, withoutSchema)); // LsMsgPackDebug keeps the error as an MpError item (ContinueProcessingOnBreakingError), which is no DateTime
-#else
       Assert.ThrowsExactly<MsgPackException>(() => Serializer.Deserialize<DateTime>(tooLate, withoutSchema));
-#endif
     }
 
     /// <summary>

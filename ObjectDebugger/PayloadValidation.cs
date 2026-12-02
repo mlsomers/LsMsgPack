@@ -1,5 +1,4 @@
-﻿#if KEEPTRACK
-using LsMsgPack;
+﻿using LsMsgPack;
 using LsMsgPackDebug;
 using System;
 using System.Collections.Generic;
@@ -22,7 +21,7 @@ namespace ObjectDebugger
   {
     private const string SecurityAdvice = " The data can make a reader create any type it can resolve in such a place, including types that run code when they are created or filled (see docs/security.md). Declare the type you expect, or set MsgPackOptions.TypeGuard (e.g. an AllowedTypesGuard).";
 
-    /// <param name="root">The reconstructed objects (<see cref="RootObject.Reconstruct(MsgPackItem, SchemaStore)"/>), with the item tree kept (KEEPTRACK and PreservePackages) so the issues refer to their items</param>
+    /// <param name="root">The reconstructed objects (<see cref="RootObject.Reconstruct(MsgPackItem, SchemaStore)"/>), with the item tree kept (PreservePackages) so the issues refer to their items</param>
     /// <returns>The issues, each with the <see cref="ValidationItem.Item"/> it is about (the item of the payload when there is no better one)</returns>
     public static List<ValidationItem> Validate(RootObject root)
     {
@@ -736,4 +735,3 @@ namespace ObjectDebugger
     #endregion
   }
 }
-#endif

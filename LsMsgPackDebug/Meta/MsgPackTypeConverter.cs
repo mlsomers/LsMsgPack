@@ -1,5 +1,4 @@
 ﻿using LsMsgPack;
-#if KEEPTRACK
 using System;
 using System.ComponentModel;
 using System.Globalization;
@@ -100,4 +99,3 @@ namespace LsMsgPackDebug
     }
   }
 }
-#endif

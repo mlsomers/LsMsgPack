@@ -10,14 +10,14 @@ An agent can't read MsgPack the way it reads JSON:
 - Decoding hex by hand is sequential work: lengths, big-endian floats, timestamps, UTF-8. Mistakes pile up on real payloads.
 - Some data can't be decoded from the bytes alone. The indexed schema writes property ids as indexes into the schema. A schema reference (`WriteSchemaReference`) holds only the id of a schema kept in a `SchemaStore`. The array layout writes values without names.
 
-The server decodes with the library itself (the KEEPTRACK build, like MsgPack Explorer and `LsMsgPackInspector`). It reconstructs the objects with `ObjectDebugger` and writes text: JSON with `//` comments for what JSON doesn't tell.
+The server decodes with the library itself (LsMsgPackDebug's item tree, like MsgPack Explorer and `LsMsgPackInspector`). It reconstructs the objects with `ObjectDebugger` and writes text: JSON with `//` comments for what JSON doesn't tell.
 
 ## Parts
 
 ```mermaid
 flowchart LR
   agent[AI agent<br/>VS Code chat, Claude Code, Visual Studio, Junie...] -- MCP stdio --> server[lsmsgpack-mcp<br/>LsMsgPackMcpServer]
-  server -- decode --> lib[LsMsgPackDebug KEEPTRACK<br/>+ ObjectDebugger]
+  server -- decode --> lib[LsMsgPackDebug<br/>+ ObjectDebugger]
   server -- "TCP 127.0.0.1, token<br/>status / locals / read" --> code[VS Code extension<br/>src/mcpBridge.ts, src/mcp.ts]
   server -- same protocol --> vs[Visual Studio package<br/>McpBridge.cs, DebuggerBridgeHandler.cs]
   server -- same protocol --> rider[Rider plugin<br/>McpBridge.kt, McpService.kt]

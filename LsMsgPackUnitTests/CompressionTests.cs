@@ -69,21 +69,11 @@ namespace LsMsgPackUnitTests
       };
     }
 
-    private static bool KeepTrack
-    {
-      get { return typeof(MsgPackSettings).GetProperty("PreservePackages") != null; }
-    }
-
     /// <summary>
-    /// The data is refused: a MsgPackException with the message (LsMsgPackDebug under KEEPTRACK: the error is an MpError item, which the serializer cannot convert).
+    /// The data is refused: a MsgPackException with the message.
     /// </summary>
     private void Refused(byte[] bytes, MsgPackSettings settings, string message)
     {
-      if (KeepTrack && Serializer is DebugSerializer)
-      {
-        Assert.Throws<Exception>(() => Serializer.Deserialize<CmpOrder>(bytes, settings));
-        return;
-      }
       MsgPackException ex = Assert.Throws<MsgPackException>(() => Serializer.Deserialize<CmpOrder>(bytes, settings));
       StringAssert.Contains(ex.Message, message);
     }

@@ -5,7 +5,7 @@
   <PropertyGroup>
     <!-- netstandard2.0: ASP.NET Core 2.x (also on .NET Framework), net8.0: ASP.NET Core 3.0 and up -->
     <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Configurations>Debug;Release</Configurations>
     <PackageId>LsMsgPack.AspNetCore</PackageId>
     <Description>MessagePack (MsgPack) input and output formatters for ASP.NET Core MVC / Web API controllers, and results and bodies for minimal APIs, on the fast LsMsgPack serializer (application/msgpack, application/x-msgpack and application/x-lsmsgpack).</Description>
     <PackageTags>$(PackageTags);aspnetcore;asp.net-core;formatter;webapi;minimal-api</PackageTags>
@@ -34,8 +34,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- In the configuration the solution gives LsMsgPack: LsMsgPack and LsMsgPack.Core have no KEEPTRACK code, so their KeepTrack builds are the same.
-         (A mapping to Debug/Release here made Visual Studio compile against an old LsMsgPack: the IDE does not build references, so nothing built that configuration.) -->
     <!-- PrivateAssets none: the analyzers (LsMsgPack.Core) and LsMsgPack's source generator reach the projects that reference this package -->
     <ProjectReference Include="..\LsMsgPack\LsMsgPack.csproj" PrivateAssets="none" />
   </ItemGroup>

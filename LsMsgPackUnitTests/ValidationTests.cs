@@ -1,5 +1,4 @@
 ﻿using LsMsgPackDebug;
-#if KEEPTRACK
 using LsMsgPack;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ObjectDebugger;
@@ -431,4 +430,3 @@ namespace LsMsgPackUnitTests
     #endregion
   }
 }
-#endif

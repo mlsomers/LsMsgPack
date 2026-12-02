@@ -121,10 +121,10 @@ namespace LsMsgPackMcpServerTests
       // The data ends in the Guid (bin 8, 16 bytes) of Reference, which used to be read with zeros, the error came at Tags
       AssertContains(text, "1 error");
       // What could not be read is null (the item holds 0 bytes), the error at the start of the item as in the list of errors
-      AssertContains(text, "\"Reference\": null // ERROR: Error while reading data. (Unexpected end of data.) (bin 8 at 0xD8)");
+      AssertContains(text, "\"Reference\": null // ERROR: Error while reading data. (Unexpected end of data: the value claims 16 bytes, the data has 9 left.) (bin 8 at 0xD8)");
       AssertContains(text, "McpInvoice~, 1 not read: the reading stopped at the error"); // Tags
       AssertContains(text, "Errors:");
-      AssertContains(text, "Error at 0xD8 (Reference): Error while reading data. (Unexpected end of data.)");
+      AssertContains(text, "Error at 0xD8 (Reference): Error while reading data. (Unexpected end of data: the value claims 16 bytes, the data has 9 left.)");
       Assert.IsFalse(text.Contains("were read on at the next byte", StringComparison.Ordinal), "Nothing was read after the error");
       Assert.IsFalse(text.Contains('\r'), "Lines end with \\n on every OS (the error messages of the library use Environment.NewLine)");
     }
@@ -183,7 +183,7 @@ namespace LsMsgPackMcpServerTests
     {
       string text = Render(new byte[] { 0xA3, 0x41 }); // fixstr of 3, 1 byte
       AssertContains(text, "1 error");
-      AssertContains(text, "Unexpected end of data.");
+      AssertContains(text, "Unexpected end of data: the value claims 3 bytes, the data has 1 left.");
       Assert.IsFalse(text.Contains("\\u0000", StringComparison.Ordinal), text);
     }
 
@@ -362,7 +362,7 @@ namespace LsMsgPackMcpServerTests
 
       string cut = Render(new byte[] { 0xDA, 0x00, 0x05, 0x41, 0x42 }, new RenderOptions() { View = DecodeView.Both });
       AssertContains(cut, "Structure: a single str 16 that could not be read");
-      AssertContains(cut, "\nnull // ERROR: Error while reading data. (Unexpected end of data.) (str 16 at 0x0)\n");
+      AssertContains(cut, "\nnull // ERROR: Error while reading data. (Unexpected end of data: the value claims 5 bytes, the data has 2 left.) (str 16 at 0x0)\n");
       AssertContains(cut, "0x0000   partial str 16 of 5 bytes, 2 bytes left in the data: not read");
 
       string array = Render(new byte[] { 0xDC, 0x00, 0x05, 0x01, 0x02 }, new RenderOptions() { View = DecodeView.Items });
@@ -404,7 +404,7 @@ namespace LsMsgPackMcpServerTests
     public void TruncatedExtension_ValidatesWithoutFailing()
     {
       string text = Render(new byte[] { 0xC9, 0x7F, 0x00, 0x00, 0x00, 0x01 }, new RenderOptions() { Issues = IssueLevel.All });
-      AssertContains(text, "Unexpected end of data.");
+      AssertContains(text, "Unexpected end of data: the value claims 2130706432 bytes, the data has 0 left.");
       Assert.IsFalse(text.Contains("Validation failed", StringComparison.Ordinal), text);
     }
 

@@ -15,7 +15,7 @@
          and without a .snupkg to upload next to each package -->
     <DebugType>embedded</DebugType>
     <!-- Deterministic paths (/_/...) in the Release builds that get packed: no local folders in the pdb, reproducible packages -->
-    <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release' or '$(Configuration)' == 'ReleaseKeepTrack'">true</ContinuousIntegrationBuild>
+    <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
 
     <!-- Version, company, copyright and product come from CommonAssemblyInfo.cs -->
     <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>

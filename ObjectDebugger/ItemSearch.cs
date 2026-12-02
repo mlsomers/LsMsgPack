@@ -94,7 +94,7 @@ namespace ObjectDebugger
     /// <summary>
     /// Collects the matching items in the order of the explorer's tree: the items of a root or array, the key and then the value of each map entry.
     /// </summary>
-    /// <param name="root">The item tree, read with KEEPTRACK and PreservePackages (without them only the root's own items are searched)</param>
+    /// <param name="root">The item tree, read with PreservePackages (without it only the root's own items are searched)</param>
     /// <param name="stop">Asked every 1024 items, true stops the search (e.g. Escape held down). Optional.</param>
     /// <returns>False when stopped, the matches found so far are kept</returns>
     public bool FindAll(MsgPackItem root, List<MsgPackItem> matches, Func<bool> stop = null)
@@ -128,8 +128,7 @@ namespace ObjectDebugger
         return true;
       }
 
-#if KEEPTRACK
-      // Only KEEPTRACK keeps the items of arrays and maps (PreservePackages), otherwise they hold plain values
+      // Only PreservePackages keeps the items of arrays and maps, otherwise they hold plain values
       MpArray array = current as MpArray;
       if (array != null)
       {
@@ -162,7 +161,6 @@ namespace ObjectDebugger
       MpStreamIndex index = current as MpStreamIndex;
       if (index != null)
         return SearchItem(index.Content, matches, stop, ref visited);
-#endif
 
       return true;
     }

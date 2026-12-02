@@ -1,16 +1,15 @@
+using LsMsgPack.Tools;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.Loader;
-using System.Text.Json.Nodes;
 
 namespace LsMsgPackTypeScript
 {
   /// <summary>
   /// The compiled assemblies of the user (the model classes, or the web application that has them), loaded with their dependencies (deps.json of the build output)
-  /// and the shared frameworks they name (runtimeconfig.json, e.g. ASP.NET Core), as lsmsgpack-mcp's read-as does. LsMsgPack's own assemblies are this tool's (one identity, so its attributes and options are the user's).
+  /// and the shared frameworks they name (runtimeconfig.json, e.g. ASP.NET Core) by <see cref="UserAssemblies"/>, the same code as lsmsgpack-mcp's read-as. LsMsgPack's own assemblies are this tool's (one identity, so its attributes and options are the user's).
   /// </summary>
   internal sealed class ModelAssemblies
   {
@@ -24,26 +23,7 @@ namespace LsMsgPackTypeScript
       string full = Path.GetFullPath(assemblyPath);
       if (!File.Exists(full))
         throw new UsageException(string.Concat("The assembly ", full, " does not exist (build the project first)."));
-      AssemblyDependencyResolver resolver = new AssemblyDependencyResolver(full);
-      List<string> frameworkFolders = FrameworkFolders(full);
-      string folder = Path.GetDirectoryName(full);
-      AssemblyLoadContext.Default.Resolving += (context, name) =>
-      {
-        string path = resolver.ResolveAssemblyToPath(name);
-        if (path is null)
-        {
-          foreach (string candidate in frameworkFolders.Select(f => Path.Combine(f, name.Name + ".dll")).Concat(new[] { Path.Combine(folder, name.Name + ".dll") }))
-          {
-            if (File.Exists(candidate))
-            {
-              path = candidate;
-              break;
-            }
-          }
-        }
-        return path is null ? null : context.LoadFromAssemblyPath(path);
-      };
-      _assemblies.Add(AssemblyLoadContext.Default.LoadFromAssemblyPath(full));
+      _assemblies.Add(UserAssemblies.Load(full));
       _types = null;
     }
 
@@ -61,39 +41,15 @@ namespace LsMsgPackTypeScript
         foreach (Assembly assembly in _assemblies)
         {
           if (seen.Add(assembly))
-            all.AddRange(TypesOf(assembly));
+            all.AddRange(UserAssemblies.TypesOf(assembly));
           foreach (AssemblyName reference in assembly.GetReferencedAssemblies())
           {
-            Assembly referenced = TryLoad(reference);
+            Assembly referenced = UserAssemblies.TryLoad(reference);
             if (referenced != null && IsUsers(referenced) && seen.Add(referenced))
-              all.AddRange(TypesOf(referenced));
+              all.AddRange(UserAssemblies.TypesOf(referenced));
           }
         }
         return _types = all;
-      }
-    }
-
-    internal static Assembly TryLoad(AssemblyName name)
-    {
-      try
-      {
-        return AssemblyLoadContext.Default.LoadFromAssemblyName(name);
-      }
-      catch (Exception) // not available here
-      {
-        return null;
-      }
-    }
-
-    internal static Type[] TypesOf(Assembly assembly)
-    {
-      try
-      {
-        return assembly.GetTypes();
-      }
-      catch (ReflectionTypeLoadException ex) // e.g. controllers of a framework that is not here: the models still count
-      {
-        return ex.Types.Where(t => t != null).ToArray();
       }
     }
 
@@ -104,8 +60,7 @@ namespace LsMsgPackTypeScript
     {
       if (assembly.IsDynamic || assembly == typeof(ModelAssemblies).Assembly || assembly == typeof(LsMsgPack.MsgPackOptions).Assembly || assembly == typeof(LsMsgPack.LsMsgPackSerializer).Assembly)
         return false;
-      string name = assembly.GetName().Name ?? string.Empty;
-      return !(name.StartsWith("System", StringComparison.Ordinal) || name.StartsWith("Microsoft", StringComparison.Ordinal) || name == "netstandard" || name == "mscorlib");
+      return !UserAssemblies.IsFramework(assembly);
     }
 
     /// <summary>
@@ -182,43 +137,6 @@ namespace LsMsgPackTypeScript
       }
       args.Add(text.Substring(start).Trim());
       return args;
-    }
-
-    /// <summary>
-    /// The folders of the shared frameworks other than Microsoft.NETCore.App that the assembly's runtimeconfig.json names, of the version this runtime has (or the newest).
-    /// </summary>
-    private static List<string> FrameworkFolders(string assemblyPath)
-    {
-      List<string> folders = new List<string>();
-      string config = Path.ChangeExtension(assemblyPath, ".runtimeconfig.json");
-      if (!File.Exists(config))
-        return folders;
-      try
-      {
-        JsonNode root = JsonNode.Parse(File.ReadAllText(config));
-        JsonNode options = root?["runtimeOptions"];
-        List<string> names = new List<string>();
-        if (options?["framework"]?["name"] != null)
-          names.Add((string)options["framework"]["name"]);
-        if (options?["frameworks"] is JsonArray frameworks)
-          names.AddRange(frameworks.Select(f => (string)f?["name"]).Where(n => n != null));
-
-        string runtime = Path.GetDirectoryName(typeof(object).Assembly.Location); // .../shared/Microsoft.NETCore.App/<version>
-        string shared = Path.GetDirectoryName(Path.GetDirectoryName(runtime));
-        string version = Path.GetFileName(runtime);
-        foreach (string name in names.Where(n => !string.Equals(n, "Microsoft.NETCore.App", StringComparison.OrdinalIgnoreCase)))
-        {
-          string framework = Path.Combine(shared, name);
-          if (!Directory.Exists(framework))
-            continue;
-          string same = Path.Combine(framework, version);
-          folders.Add(Directory.Exists(same) ? same : Directory.GetDirectories(framework).OrderBy(d => Version.TryParse(Path.GetFileName(d).Split('-')[0], out Version v) ? v : new Version()).Last());
-        }
-      }
-      catch (Exception) // without the shared frameworks: their types fail when they are used
-      {
-      }
-      return folders;
     }
   }
 

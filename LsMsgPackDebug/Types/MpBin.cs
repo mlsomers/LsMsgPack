@@ -3,10 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using LsMsgPack.Meta;
-#if KEEPTRACK
 using System.ComponentModel;
 using System.Xml.Serialization;
-#endif
 
 namespace LsMsgPackDebug {
   [Serializable]
@@ -20,10 +18,8 @@ namespace LsMsgPackDebug {
     public override MsgPackTypeId TypeId {
       get {
 #if !(SILVERLIGHT || WINDOWS_PHONE || NETFX_CORE || PORTABLE)
-#if KEEPTRACK
         if(_truncatedLength > 0)
           return GetTypeId(_truncatedLength);
-#endif
         return GetTypeId(value.LongLength);
 #else
         return GetTypeId(value.Length);
@@ -35,7 +31,6 @@ namespace LsMsgPackDebug {
       get { return value.Length; }
     }
 
-#if KEEPTRACK
     [Browsable(true)]
     public override long OriginalLength {
       get { return base.OriginalLength; }
@@ -56,7 +51,6 @@ namespace LsMsgPackDebug {
       Array.Copy(head, 0, value, 0, head.Length);
       Array.Copy(tail, 0, value, head.Length, tail.Length);
     }
-#endif
 
     protected override MsgPackTypeId GetTypeId(long len) {
       if(len < 256) return MsgPackTypeId.MpBin8;
@@ -100,9 +94,7 @@ namespace LsMsgPackDebug {
     }
 
     private void WriteValue(ByteWriter bytes) {
-#if KEEPTRACK
       ThrowWhenTruncated();
-#endif
 #if !(SILVERLIGHT || WINDOWS_PHONE || NETFX_CORE || PORTABLE)
       MsgPackTypeId typeId = GetTypeId(value.LongLength);
 #else
@@ -127,7 +119,6 @@ namespace LsMsgPackDebug {
         default: throw new MsgPackException($"MpBin does not support a type ID of {GetOfficialTypeName(typeId)}.", data.Position - 1, typeId);
       }
       ThrowIfTooLong(len, false);
-#if KEEPTRACK
       if(Truncates(len, KeptBytes)) {
         byte[] head;
         byte[] tail;
@@ -137,12 +128,10 @@ namespace LsMsgPackDebug {
         MarkTruncated(start, len, head.Length, tail.Length);
         return this;
       }
-#endif
       value = ReadBytes(data, len);
       return this;
     }
 
-#if KEEPTRACK
     private MsgPackItem[] chunks;
 
     /// <summary>
@@ -153,34 +142,25 @@ namespace LsMsgPackDebug {
     public MsgPackItem[] Chunks {
       get { return chunks; }
     }
-#endif
 
     internal override MsgPackItem ReadUnknownLength(Stream data) {
       MemoryStream content = new MemoryStream();
-#if KEEPTRACK
       _lengthUnknown = true;
       List<MsgPackItem> parts = new List<MsgPackItem>();
-#else
-      List<MsgPackItem> parts = null;
-#endif
       try {
         ReadChunks(data, false, content, parts);
       } finally {
         value = content.ToArray();
-#if KEEPTRACK
         chunks = parts.ToArray();
-#endif
       }
       return this;
     }
 
     public override string ToString() {
-#if KEEPTRACK
       if(_truncatedLength > 0)
         return $"Blob ({GetOfficialTypeName(TypeId)}) of {_truncatedLength} bytes, {TooLargeText}.";
       if(_lengthUnknown)
         return $"Blob of unknown length in {chunks.Length} chunks (0xC1 0xC4 ... 0xC1 0xC0) of {value.Length} bytes.";
-#endif
       return $"Blob ({GetOfficialTypeName(TypeId)}) of {value.Length} bytes.";
     }
   }

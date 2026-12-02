@@ -28,20 +28,20 @@ namespace ObjectDebugger
     /// <para>The data may start with the indexed schema (or a reference to it) followed by the body, several payloads that follow each other become a <see cref="ObjectKind.Sequence"/> of roots.</para>
     /// <para>Errors are kept with the value they occurred in (<see cref="PrimitiveObject.Error"/>), the rest of the tree is still reconstructed.</para>
     /// </summary>
-    /// <param name="item">An <see cref="MpRoot"/> or a single item. With KEEPTRACK and PreservePackages every value refers to its items (offsets).</param>
+    /// <param name="item">An <see cref="MpRoot"/> or a single item. With PreservePackages every value refers to its items (offsets).</param>
     /// <param name="schemaStore">Holds the schemas the data may refer to (<c>WriteSchemaReference</c>), optional</param>
     public void Reconstruct(MsgPackItem item, SchemaStore schemaStore = null)
     {
       Reconstruct(item, schemaStore, (TrimmedData)null);
     }
 
-    /// <param name="data">The bytes <paramref name="item"/> was read from (KEEPTRACK): a schema written inline is then also found by the references to it later in the data (a stream written with <c>MsgPackStreamSchemas.PerStream</c>)</param>
+    /// <param name="data">The bytes <paramref name="item"/> was read from: a schema written inline is then also found by the references to it later in the data (a stream written with <c>MsgPackStreamSchemas.PerStream</c>)</param>
     public void Reconstruct(MsgPackItem item, SchemaStore schemaStore, byte[] data)
     {
       Reconstruct(item, schemaStore, data is null ? null : TrimmedData.FromBytes(data, null));
     }
 
-    /// <param name="data">What was kept of the bytes <paramref name="item"/> was read from (KEEPTRACK): a schema written inline is then also found by the references to it later in the data (a stream written with <c>MsgPackStreamSchemas.PerStream</c>)</param>
+    /// <param name="data">What was kept of the bytes <paramref name="item"/> was read from: a schema written inline is then also found by the references to it later in the data (a stream written with <c>MsgPackStreamSchemas.PerStream</c>)</param>
     public void Reconstruct(MsgPackItem item, SchemaStore schemaStore, TrimmedData data)
     {
       Members.Clear();
@@ -134,11 +134,9 @@ namespace ObjectDebugger
 
     private static MsgPackStreamEntry EntryOf(Payload payload, Dictionary<long, MsgPackStreamEntry> entries)
     {
-#if KEEPTRACK
       MsgPackStreamEntry entry;
       if (entries != null && entries.TryGetValue((payload.SchemaItem ?? payload.Body).StoredOffset, out entry))
         return entry;
-#endif
       return null;
     }
 
@@ -310,7 +308,7 @@ namespace ObjectDebugger
         }
         if (!(items[t] is MpHubMessage message))
           continue;
-        Node[] fields = Node.FromItem(message).Elements; // nodes: without KEEPTRACK an array holds values, not items
+        Node[] fields = Node.FromItem(message).Elements; // nodes: without PreservePackages an array holds values, not items
         if (fields is null)
           return false;
         for (int f = 0; f < fields.Length; f++)
@@ -456,7 +454,7 @@ namespace ObjectDebugger
 
     /// <summary>
     /// The schemas of the values of an "lsmsgpack-indexed" message (<see cref="HubValuesIndexed"/> found every value fits): the maps in front of the bodies.
-    /// Without KEEPTRACK the values in a message have no items of their own (none found).
+    /// Without PreservePackages the values in a message have no items of their own (none found).
     /// </summary>
     private static void AddHubSchemaItems(MpHubMessage message, List<MsgPackItem> found)
     {
@@ -553,7 +551,6 @@ namespace ObjectDebugger
     /// <returns>The id of the schema, null when it was not registered</returns>
     private static string KeepInline(ref SchemaStore inline, MsgPackItem item, TrimmedData data)
     {
-#if KEEPTRACK
       if (item.StoredLength <= 0)
         return null;
       if (item.Settings != null && item.Settings.EndianAction != EndianAction.SwapIfCurrentSystemIsLittleEndian)
@@ -571,7 +568,6 @@ namespace ObjectDebugger
       {
         // not a schema after all (the store reads it more strictly), or the store is full
       }
-#endif
       return null;
     }
 

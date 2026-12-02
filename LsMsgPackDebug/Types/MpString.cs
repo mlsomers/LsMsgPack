@@ -5,9 +5,7 @@ using System.IO;
 using System.Text;
 using System.Xml.Serialization;
 using LsMsgPack.Meta;
-#if KEEPTRACK
 using System.ComponentModel;
-#endif
 
 namespace LsMsgPackDebug
 {
@@ -22,10 +20,8 @@ namespace LsMsgPackDebug
 
     public override MsgPackTypeId TypeId {
       get {
-#if KEEPTRACK
         if (_truncatedLength > 0)
           return GetTypeId(_truncatedLength);
-#endif
 #if !(SILVERLIGHT || WINDOWS_PHONE || NETFX_CORE || PORTABLE)
         return GetTypeId(StrAsBytes.LongLength);
 #else
@@ -39,7 +35,6 @@ namespace LsMsgPackDebug
       get { return value.Length; }
     }
 
-#if KEEPTRACK
     [Browsable(true)]
     public override long OriginalLength
     {
@@ -81,7 +76,6 @@ namespace LsMsgPackDebug
         last = last.Substring(char.IsLowSurrogate(last[from]) ? from + 1 : from);
       }
     }
-#endif
 
     protected override MsgPackTypeId GetTypeId(long len)
     {
@@ -135,9 +129,7 @@ namespace LsMsgPackDebug
 
     public override byte[] ToBytes()
     {
-#if KEEPTRACK
       ThrowWhenTruncated();
-#endif
       int byteCount = encoding.GetByteCount(value);
       ByteWriter bytes = new ByteWriter(byteCount + 5); // current max length limit is 4 bytes + string identifier
       WriteValue(bytes, byteCount);
@@ -151,9 +143,7 @@ namespace LsMsgPackDebug
         base.WriteTo(target);
         return;
       }
-#if KEEPTRACK
       ThrowWhenTruncated();
-#endif
       WriteValue(target, encoding.GetByteCount(value));
     }
 
@@ -186,7 +176,6 @@ namespace LsMsgPackDebug
         }
       }
       ThrowIfTooLong(len, true);
-#if KEEPTRACK
       if (Truncates(len, BytesForKeptCharacters))
       {
         byte[] head;
@@ -196,12 +185,10 @@ namespace LsMsgPackDebug
         SetEnds(head, tail, start, len);
         return this;
       }
-#endif
       StrAsBytes = ReadBytes(data, len);
       return this;
     }
 
-#if KEEPTRACK
     private MsgPackItem[] chunks;
 
     /// <summary>
@@ -213,24 +200,18 @@ namespace LsMsgPackDebug
     {
       get { return chunks; }
     }
-#endif
 
     internal override MsgPackItem ReadUnknownLength(Stream data)
     {
       MemoryStream content = new MemoryStream();
-#if KEEPTRACK
       _lengthUnknown = true;
       List<MsgPackItem> parts = new List<MsgPackItem>();
-#else
-      List<MsgPackItem> parts = null;
-#endif
       try
       {
         ReadChunks(data, true, content, parts);
       }
       finally
       {
-#if KEEPTRACK
         chunks = parts.ToArray();
         if (_truncatedLength > 0)
         {
@@ -242,7 +223,6 @@ namespace LsMsgPackDebug
           value = string.Concat(first, " ... ", TooLargeText, " ... ", last);
         }
         else
-#endif
         StrAsBytes = content.ToArray(); // decoded at once: a chunk may end inside a character
       }
       return this;
@@ -250,12 +230,10 @@ namespace LsMsgPackDebug
 
     public override string ToString()
     {
-#if KEEPTRACK
       if (_truncatedLength > 0) // on one line: the explorers show the first line of it, the marker is in the middle
         return $"String ({GetOfficialTypeName(TypeId)}) of {_truncatedLength} bytes with the value \"{value.Replace('\r', ' ').Replace('\n', ' ')}\"";
       if (_lengthUnknown)
         return $"String of unknown length in {chunks.Length} chunks (0xC1 0xA0 ... 0xC1 0xC0) with the value \"{value}\"";
-#endif
       return $"String ({GetOfficialTypeName(TypeId)}) with the value \"{value}\"";
     }
   }

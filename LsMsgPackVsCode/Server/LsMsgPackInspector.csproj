@@ -3,12 +3,12 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Configurations>Debug;Release</Configurations>
     <Nullable>disable</Nullable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <RootNamespace>LsMsgPackInspector</RootNamespace>
     <AssemblyName>LsMsgPackInspector</AssemblyName>
-    <Description>The backend of the MsgPack Explorer extension for VS Code: reads MsgPack data with LsMsgPack.Inspector (KEEPTRACK) and answers the extension's requests (JSON lines over stdin/stdout).</Description>
+    <Description>The backend of the MsgPack Explorer extension for VS Code: reads MsgPack data with LsMsgPack.Inspector and answers the extension's requests (JSON lines over stdin/stdout).</Description>
     <!-- Framework-dependent and portable: the extension runs it with the user's dotnet (any OS) -->
     <SelfContained>false</SelfContained>
     <UseAppHost>false</UseAppHost>
@@ -23,32 +23,13 @@
     <PackageIcon>Explore_256.png</PackageIcon>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseKeepTrack|AnyCPU'">
-    <Optimize>True</Optimize>
-  </PropertyGroup>
-
   <ItemGroup>
     <Compile Include="..\..\CommonAssemblyInfo.cs" Link="CommonAssemblyInfo.cs" />
   </ItemGroup>
 
-  <!-- The KeepTrack build of the library: the one of this build when it is one (the solution builds it in the same run; Visual Studio does not build references,
-       so another configuration would be whatever is in its bin folder), otherwise ReleaseKeepTrack -->
-  <PropertyGroup>
-    <KeepTrackConfiguration>ReleaseKeepTrack</KeepTrackConfiguration>
-    <KeepTrackConfiguration Condition="$(Configuration.EndsWith('KeepTrack'))">$(Configuration)</KeepTrackConfiguration>
-  </PropertyGroup>
-
-  <!-- The offsets, lengths, MpError items and validation only exist in the KeepTrack builds of the library, whatever configuration this project is built in
-       (a solution build would build them, and their references, in the configuration of the solution: AdditionalProperties wins over it,
-       without the solution properties the references of ObjectDebugger keep it too) -->
   <ItemGroup>
     <!-- The model (InspectorDocument): shared with the cross-platform explorer -->
     <ProjectReference Include="..\..\LsMsgPack.Inspector\LsMsgPack.Inspector.csproj" />
-    <ProjectReference Include="..\..\ObjectDebugger\ObjectDebugger.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
-    <ProjectReference Include="..\..\LsMsgPackDebug\LsMsgPackDebug.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
-    <ProjectReference Include="..\..\LsMsgPackCore\LsMsgPack.Core.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
-    <!-- LZ4 compressed bodies (MsgPackOptions.Compression) are shown decompressed -->
-    <ProjectReference Include="..\..\LsMsgPack.Lz4\LsMsgPack.Lz4.csproj" AdditionalProperties="Configuration=$(KeepTrackConfiguration)" GlobalPropertiesToRemove="CurrentSolutionConfigurationContents;BuildingSolutionFile" />
   </ItemGroup>
 
 </Project>

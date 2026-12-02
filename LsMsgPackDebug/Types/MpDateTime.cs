@@ -45,9 +45,7 @@ namespace LsMsgPackDebug
     /// The DateTime: the native extension as it was written (a Local value in the reader's time zone), a timestamp with the Kind of <see cref="MsgPackOptions.ReadDateTimeKind"/> (UTC by default).
     /// A DateTime of Kind Unspecified is set into a timestamp as <see cref="MsgPackOptions.UnspecifiedDateTimeKind"/> says.
     /// </summary>
-#if KEEPTRACK
     [TypeConverter(typeof(IsoDateTimeConverter))] // the property grids of the explorers: the culture's format showed neither the fraction of a second nor the Kind
-#endif
     public override object Value
     {
       get
@@ -122,11 +120,7 @@ namespace LsMsgPackDebug
     {
       byte[] bytes = (byte[])ext.Value;
       if (ext.TypeSpecifier != MsgPackOptions.DateTimeExtensionType || bytes.Length != 8)
-#if KEEPTRACK
         throw new MsgPackException(string.Concat("The extension type ", ext.TypeSpecifier, " with ", bytes.Length, " bytes is not a native DateTime, expected type 6 with 8 bytes."), ext.StoredOffset + 1, ext.TypeId);
-#else
-        throw new MsgPackException($"The extension type {ext.TypeSpecifier} with {bytes.Length} bytes is not a native DateTime, expected type 6 with 8 bytes.", -1, ext.TypeId);
-#endif
       return MsgPackOptions.FromNative(BitConverter.ToInt64(SwapIfLittleEndian(settings, bytes), 0));
     }
 
@@ -163,12 +157,7 @@ namespace LsMsgPackDebug
         return native.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(native, DateTimeKind.Utc) : native.ToUniversalTime(); // Unspecified as the UTC clock time, as a timestamp writes it
       }
       if (ext.TypeSpecifier != -1)
-#if KEEPTRACK
         throw new MsgPackException(string.Concat("The extension type ", ext.TypeSpecifier, " is not a recognised DatTime or TimeStamp, expected type -1."), ext.StoredOffset + 1, ext.TypeId);
-#else
-        throw new MsgPackException(
-          $"The extension type {ext.TypeSpecifier} is not a recognised DatTime or TimeStamp, expected type -1.", -1, ext.TypeId);
-#endif
 
       switch (ext.TypeId)
       {
@@ -202,12 +191,7 @@ namespace LsMsgPackDebug
           return Zero.AddSeconds(sc) + subSec; // the nanoseconds are added, also before 1970 (the seconds are rounded down, see DateTimeToEpoch)
       }
 
-#if KEEPTRACK
       throw new MsgPackException(string.Concat("The extension type with base type ", GetOfficialTypeName(ext.TypeId), " is not recognised as a DatTime or TimeStamp. expected ", GetOfficialTypeName(MsgPackTypeId.MpFExt4), " or ", GetOfficialTypeName(MsgPackTypeId.MpFExt8), " or ", GetOfficialTypeName(MsgPackTypeId.MpExt8)), ext.StoredOffset, ext.TypeId);
-#else
-      throw new MsgPackException(
-        $"The extension type with base type {GetOfficialTypeName(ext.TypeId)} is not recognised as a DatTime or TimeStamp. expected {GetOfficialTypeName(MsgPackTypeId.MpFExt4)} or {GetOfficialTypeName(MsgPackTypeId.MpFExt8)} or {GetOfficialTypeName(MsgPackTypeId.MpExt8)}", -1, ext.TypeId);
-#endif
     }
 
     /// <summary>
@@ -326,7 +310,6 @@ namespace LsMsgPackDebug
     }
   }
 
-#if KEEPTRACK
   /// <summary>
   /// A DateTime in the property grids as ISO 8601 with its Kind ("o": UTC with Z, Local with its offset, Unspecified without a zone), and read back with that Kind.
   /// </summary>
@@ -346,5 +329,4 @@ namespace LsMsgPackDebug
       return base.ConvertFrom(context, culture, value);
     }
   }
-#endif
 }

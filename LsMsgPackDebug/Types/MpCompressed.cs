@@ -2,10 +2,8 @@
 using LsMsgPack.Compression;
 using System.IO;
 
-#if KEEPTRACK
 using System.ComponentModel;
 using System.Xml.Serialization;
-#endif
 
 namespace LsMsgPackDebug
 {
@@ -24,28 +22,22 @@ namespace LsMsgPackDebug
     }
 
     /// <inheritdoc/>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Compression")]
     [DisplayName("Body")]
     [Description("The decompressed body (its offsets count in the decompressed bytes).")]
-#endif
     public MsgPackItem Body { get; private set; }
 
     /// <inheritdoc/>
-#if KEEPTRACK
     [XmlIgnore]
     [Browsable(false)]
-#endif
     public byte[] Decompressed { get; private set; }
 
     /// <inheritdoc/>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Compression")]
     [DisplayName("Layout")]
     [Description("One LZ4 block (MessagePack-CSharp's Lz4Block).")]
-#endif
     public MsgPackCompressionLayout Layout { get { return MsgPackCompressionLayout.Block; } }
 
     public override string ToString()
@@ -69,28 +61,22 @@ namespace LsMsgPackDebug
     }
 
     /// <inheritdoc/>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Compression")]
     [DisplayName("Body")]
     [Description("The decompressed body (its offsets count in the decompressed bytes).")]
-#endif
     public MsgPackItem Body { get; private set; }
 
     /// <inheritdoc/>
-#if KEEPTRACK
     [XmlIgnore]
     [Browsable(false)]
-#endif
     public byte[] Decompressed { get; private set; }
 
     /// <inheritdoc/>
-#if KEEPTRACK
     [XmlIgnore]
     [Category("Compression")]
     [DisplayName("Layout")]
     [Description("LZ4 blocks in an array (MessagePack-CSharp's Lz4BlockArray).")]
-#endif
     public MsgPackCompressionLayout Layout { get { return MsgPackCompressionLayout.BlockArray; } }
 
     /// <summary>
@@ -110,7 +96,7 @@ namespace LsMsgPackDebug
   public interface IMpCompressed
   {
     /// <summary>
-    /// The decompressed body as an item tree (under KEEPTRACK an <see cref="MpError"/> when it is not valid MsgPack). Its offsets count in <see cref="Decompressed"/>.
+    /// The decompressed body as an item tree (an <see cref="MpError"/> when it is not valid MsgPack). Its offsets count in <see cref="Decompressed"/>.
     /// </summary>
     MsgPackItem Body { get; }
 

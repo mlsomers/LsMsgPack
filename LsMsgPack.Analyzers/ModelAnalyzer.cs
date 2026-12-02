@@ -173,14 +173,14 @@ namespace LsMsgPack.Analyzers
     {
       IFieldSymbol field = (IFieldSymbol)context.Symbol;
       ModelTypes types = models.Get(context.CancellationToken);
-      if (!Fields.IsOfState(field) || !types.Contains(field.ContainingType) || IsIgnored(field) || ExtensionDataMembers.IsExtensionMember(field))
+      if (!MemberRules.IsFieldOfState(field) || !types.Contains(field.ContainingType) || IsIgnored(field) || ExtensionDataMembers.IsExtensionMember(field))
         return;
-      if (Fields.IsSerialized(field, mode))
+      if (MemberRules.IsFieldCandidate(field, mode))
       {
         AnalyzeMember(context, field, field.Type, !field.IsReadOnly, known, others, types);
         return;
       }
-      if (mode == Fields.Attributed && field.DeclaredAccessibility == Accessibility.Public && !Fields.MarksItsMembers(field.ContainingType) && WouldRoundTrip(field))
+      if (mode == MemberRules.FieldsAttributed && field.DeclaredAccessibility == Accessibility.Public && !Fields.MarksItsMembers(field.ContainingType) && WouldRoundTrip(field))
         context.ReportDiagnostic(Diagnostic.Create(Rules.FieldLeftOut, field.Locations[0], string.Concat(field.ContainingType.Name, ".", field.Name)));
     }
 
@@ -190,7 +190,7 @@ namespace LsMsgPack.Analyzers
     /// </summary>
     private static bool WouldRoundTrip(IFieldSymbol field)
     {
-      if (Fields.IsNeverWritten(field.Type) || JsonPart(field.Type) != null)
+      if (MemberRules.IsNeverWritten(field.Type) || JsonPart(field.Type) != null)
         return false;
       if (!field.IsReadOnly || Fields.IsFillable(field.Type))
         return true;
@@ -206,7 +206,7 @@ namespace LsMsgPack.Analyzers
     {
       string name = string.Concat(member.ContainingType.Name, ".", member.Name);
       Location location = member.Locations[0];
-      ITypeSymbol written = ModelTypes.HasMemberConverter(member, type, out ITypeSymbol surrogate) ? surrogate : type; // a member's own converter writes the surrogate: the type rules are about it (none for binary data)
+      ITypeSymbol written = MemberRules.HasMemberConverter(member, type, out ITypeSymbol surrogate) ? surrogate : type; // a member's own converter writes the surrogate: the type rules are about it (none for binary data)
       written = types.AsWritten(written); // and the options' converters write theirs, also of elements and type arguments
       ITypeSymbol json = written is null ? null : JsonPart(written);
       if (json != null)

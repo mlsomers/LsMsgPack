@@ -20,11 +20,7 @@ namespace LsMsgPackUnitTests
   {
     private static MsgPackSettings Streams()
     {
-#if KEEPTRACK
       return new MsgPackSettings { ReadStreams = true, DynamicallyCompact = false, PreservePackages = true };
-#else
-      return new MsgPackSettings { ReadStreams = true, DynamicallyCompact = false };
-#endif
     }
 
     private static byte[] Hex(string hex)
@@ -51,7 +47,6 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(1, Convert.ToInt32(values[0]));
       Assert.AreEqual("a", values[1]);
       Assert.IsTrue((bool)((object[])values[2])[0]);
-#if KEEPTRACK
       Assert.IsTrue(array.LengthUnknown);
       Assert.AreEqual(0L, array.StoredOffset);
       Assert.AreEqual(9L, array.StoredLength); // the end (0xC1 0xC0) included
@@ -59,7 +54,6 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(5L, array.PackedValues[2].StoredOffset);
       Assert.IsFalse(((MpArray)array.PackedValues[2]).LengthUnknown);
       StringAssert.Contains(array.ToString(), "unknown length");
-#endif
     }
 
     [TestMethod]
@@ -74,7 +68,6 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual("rows", inner[0].Key);
       CollectionAssert.AreEqual(new object[] { (byte)1, (byte)2 }, ((object[])inner[0].Value).Select(v => (object)Convert.ToByte(v)).ToArray());
       Assert.AreEqual("total", inner[1].Key);
-#if KEEPTRACK
       Assert.IsTrue(outer.LengthUnknown);
       MpMap known = (MpMap)outer.PackedValues[0].Value;
       Assert.IsFalse(known.LengthUnknown);
@@ -82,7 +75,6 @@ namespace LsMsgPackUnitTests
       Assert.IsTrue(rows.LengthUnknown);
       Assert.AreEqual(10L, rows.StoredOffset);
       Assert.AreEqual(6L, rows.StoredLength);
-#endif
     }
 
     [TestMethod]
@@ -97,7 +89,6 @@ namespace LsMsgPackUnitTests
 
       MpBin bin = (MpBin)Unpack(Hex("c1 c4 c4 02 01 02 c4 00 c4 01 03 c1 c0"));
       CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, (byte[])bin.Value);
-#if KEEPTRACK
       Assert.IsTrue(split.LengthUnknown);
       Assert.HasCount(2, split.Chunks);
       Assert.AreEqual(2L, split.Chunks[0].StoredOffset);
@@ -106,11 +97,10 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(3L, split.Chunks[1].StoredLength);
       Assert.HasCount(3, bin.Chunks);
       Assert.IsNull(((MpString)Unpack(Hex("a1 61"))).Chunks);
-#endif
     }
 
     /// <summary>
-    /// An escape that does not fit where it is: under KEEPTRACK an error item (the explorers show the data around it), otherwise an exception.
+    /// An escape that does not fit where it is: an error item (the explorers show the data around it; the serializer throws it).
     /// </summary>
     [TestMethod]
     [DataRow("c1 c0", "is not inside an array, map, str or bin of unknown length")]
@@ -126,13 +116,8 @@ namespace LsMsgPackUnitTests
     public void MisplacedEscapesAreErrors(string hex, string expected)
     {
       byte[] bytes = Hex(hex);
-#if KEEPTRACK
       MsgPackItem item = Unpack(bytes);
       StringAssert.Contains(Errors(item), expected);
-#else
-      MsgPackException ex = Assert.Throws<MsgPackException>(() => Unpack(bytes));
-      StringAssert.Contains(Messages(ex), expected);
-#endif
     }
 
     private static string Messages(Exception ex)
@@ -143,7 +128,6 @@ namespace LsMsgPackUnitTests
       return sb.ToString();
     }
 
-#if KEEPTRACK
     /// <summary>
     /// The messages of the error items in the tree.
     /// </summary>
@@ -180,7 +164,6 @@ namespace LsMsgPackUnitTests
           return;
       }
     }
-#endif
 
     [TestMethod]
     public void WithoutTheSettingEscapesAreRefused()
@@ -188,12 +171,7 @@ namespace LsMsgPackUnitTests
       MsgPackSettings settings = new MsgPackSettings();
       Assert.IsFalse(settings.ReadStreams);
       byte[] bytes = Hex("c1 90 01 c1 c0");
-#if KEEPTRACK
       StringAssert.Contains(Errors(MsgPackItem.Unpack(new MemoryStream(bytes), settings)), "set MsgPackSettings.ReadStreams");
-#else
-      MsgPackException ex = Assert.Throws<MsgPackException>(() => MsgPackItem.Unpack(new MemoryStream(bytes), settings));
-      StringAssert.Contains(Messages(ex), "set MsgPackSettings.ReadStreams");
-#endif
       Assert.IsTrue(settings.Clone() is MsgPackSettings);
       Assert.IsTrue(new MsgPackSettings { ReadStreams = true }.Clone().ReadStreams);
     }
@@ -332,7 +310,6 @@ namespace LsMsgPackUnitTests
         Assert.AreSame(tails[t], root[next]);
       }
       StringAssert.Contains(indexes[2].ToString(), "Complete");
-#if KEEPTRACK
       Assert.IsTrue(indexes[0].CrcMatches);
       Assert.AreEqual(2, indexes[0].EntryCount);
       MpArray content = (MpArray)indexes[0].Content;
@@ -348,7 +325,6 @@ namespace LsMsgPackUnitTests
       // The content is read from the data: its items have offsets in it
       Assert.IsGreaterThan(indexes[0].StoredOffset, content.StoredOffset);
       Assert.AreEqual(indexes[0].StoredOffset + indexes[0].StoredLength, content.StoredOffset + content.StoredLength);
-#endif
     }
 
     [TestMethod]
@@ -383,10 +359,8 @@ namespace LsMsgPackUnitTests
       Assert.IsFalse(index.Tail.CrcMatches);
       StringAssert.Contains(index.ToString(), "does not match");
       Assert.IsEmpty(LsIndexes(bytes)); // LsMsgPack does not use it
-#if KEEPTRACK
       MsgPackValidation.ValidationItem[] issues = MsgPackValidation.ValidateItem(index, 1000);
       Assert.IsTrue(issues.Any(i => i.Severity == MsgPackValidation.ValidationSeverity.Error && i.Message.Contains("does not match the CRC-32")), string.Join("; ", issues.Select(i => i.Message)));
-#endif
     }
 
     [TestMethod]
@@ -399,11 +373,9 @@ namespace LsMsgPackUnitTests
       Assert.IsNotNull(index.Index);
       Assert.HasCount(2, index.Index.Entries);
       StringAssert.Contains(index.ToString(), "no tail follows it");
-#if KEEPTRACK
       Assert.IsTrue(MsgPackValidation.ValidateItem(index, 1000).Any(i => i.Severity == MsgPackValidation.ValidationSeverity.Warning && i.Message.Contains("No tail follows")));
       MpArray array = MsgPackItem.UnpackMultiple(cut, Streams()).OfType<MpArray>().First();
       Assert.IsTrue(MsgPackValidation.ValidateItem(array, 1000).Any(i => i.Message.Contains("msgpack/msgpack#347")));
-#endif
     }
 
     [TestMethod]

@@ -1,4 +1,5 @@
 ﻿using LsMsgPack.Analyzers;
+using LsMsgPack.CodeAnalysis;
 using LsMsgPack.TypeResolving.Filters;
 using LsMsgPack.TypeResolving.Interfaces;
 using Microsoft.CodeAnalysis;
@@ -286,18 +287,18 @@ public class Model
     [TestMethod]
     public void Parse_AsTheGenerator()
     {
-      Assert.AreEqual(Fields.None, Fields.Parse(" none ", Fields.All));
-      Assert.AreEqual(Fields.None, Fields.Parse("false", Fields.All));
-      Assert.AreEqual(Fields.Attributed, Fields.Parse("Attributed", Fields.None));
-      Assert.AreEqual(Fields.Public, Fields.Parse("PUBLIC", Fields.None));
-      Assert.AreEqual(Fields.All, Fields.Parse("All", Fields.None));
-      Assert.AreEqual(Fields.Public, Fields.Parse("?", Fields.Public));
+      Assert.AreEqual(MemberRules.FieldsNone, MemberRules.ParseFields(" none ", MemberRules.FieldsAll));
+      Assert.AreEqual(MemberRules.FieldsNone, MemberRules.ParseFields("false", MemberRules.FieldsAll));
+      Assert.AreEqual(MemberRules.FieldsAttributed, MemberRules.ParseFields("Attributed", MemberRules.FieldsNone));
+      Assert.AreEqual(MemberRules.FieldsPublic, MemberRules.ParseFields("PUBLIC", MemberRules.FieldsNone));
+      Assert.AreEqual(MemberRules.FieldsAll, MemberRules.ParseFields("All", MemberRules.FieldsNone));
+      Assert.AreEqual(MemberRules.FieldsPublic, MemberRules.ParseFields("?", MemberRules.FieldsPublic));
       // The values are SerializedFields' (by name, so a new value of the enum fails here too)
       string[] names = Enum.GetNames(typeof(SerializedFields));
       for (int t = 0; t < names.Length; t++)
       {
-        FieldInfo constant = typeof(Fields).GetField(names[t], BindingFlags.Public | BindingFlags.Static);
-        Assert.IsNotNull(constant, "Fields." + names[t]);
+        FieldInfo constant = typeof(MemberRules).GetField("Fields" + names[t], BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.IsNotNull(constant, "MemberRules.Fields" + names[t]);
         Assert.AreEqual((int)Enum.Parse(typeof(SerializedFields), names[t]), (int)constant.GetRawConstantValue(), names[t]);
       }
     }
@@ -536,7 +537,7 @@ namespace Mirror
           foreach (IFieldSymbol field in t.GetMembers().OfType<IFieldSymbol>())
           {
             fieldNames.Add(field.Name);
-            if (Fields.IsSerialized(field, (int)mode) && !ModelAnalyzer.IsIgnored(field))
+            if (MemberRules.IsFieldCandidate(field, (int)mode) && !ModelAnalyzer.IsIgnored(field))
               predicted.Add(field.Name);
           }
         }
@@ -633,7 +634,7 @@ End Namespace
         new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary).WithMetadataImportOptions(MetadataImportOptions.All));
       IFieldSymbol[] symbols = user.GetTypeByMetadataName("VbMirror.Model").GetMembers().OfType<IFieldSymbol>().ToArray();
       Assert.Contains("$STATIC$Counter$2008$count", symbols.Select(f => f.Name).ToArray(), "imported");
-      string[] predicted = symbols.Where(f => Fields.IsSerialized(f, (int)mode) && !ModelAnalyzer.IsIgnored(f)).Select(f => f.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+      string[] predicted = symbols.Where(f => MemberRules.IsFieldCandidate(f, (int)mode) && !ModelAnalyzer.IsIgnored(f)).Select(f => f.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
       CollectionAssert.AreEqual(expected, predicted, "analyzers " + mode + ": " + string.Join(", ", predicted));
     }
 

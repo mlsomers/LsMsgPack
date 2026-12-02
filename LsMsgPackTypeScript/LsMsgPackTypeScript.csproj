@@ -5,7 +5,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Configurations>Debug;Release</Configurations>
     <Nullable>disable</Nullable>
     <RootNamespace>LsMsgPackTypeScript</RootNamespace>
     <AssemblyName>LsMsgPackTs</AssemblyName>
@@ -26,6 +26,11 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="LsMsgPackTypeScriptTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The user's assemblies are loaded as lsmsgpack-mcp's read-as loads them -->
+    <Compile Include="..\LsMsgPackMcpServer\UserAssemblies.cs" Link="UserAssemblies.cs" />
   </ItemGroup>
 
   <ItemGroup>

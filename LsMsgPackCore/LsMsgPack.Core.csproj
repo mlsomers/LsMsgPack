@@ -5,7 +5,7 @@
   <PropertyGroup>
     <!-- 2.1 can ask whether the runtime supports dynamic code (RuntimeFeature.IsDynamicCodeSupported, see PropertyAccessor), net8.0 runs the trim and AOT analyzers -->
     <TargetFrameworks>netstandard2.0;netstandard2.1;net8.0</TargetFrameworks>
-    <Configurations>Debug;Release;DebugKeepTrack;ReleaseKeepTrack</Configurations>
+    <Configurations>Debug;Release</Configurations>
     <Nullable>disable</Nullable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <AssemblyName>LsMsgPack.Core</AssemblyName>
@@ -18,15 +18,6 @@
   <!-- Trimmed and NativeAOT apps get warnings where their use of the library is unsafe (the analyzers only run for .NET targets; the .NET Standard builds have the same annotations, polyfilled in Core) -->
   <PropertyGroup Condition="'$(TargetFramework)'=='net8.0'">
     <IsAotCompatible>true</IsAotCompatible>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseKeepTrack|AnyCPU'">
-    <Optimize>True</Optimize>
-    <DefineConstants>$(DefineConstants);KEEPTRACK</DefineConstants>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='DebugKeepTrack|AnyCPU'">
-    <DefineConstants>$(DefineConstants);KEEPTRACK</DefineConstants>
   </PropertyGroup>
 
   <!-- The analyzers (and their code fixes) ship in this package (analyzers/dotnet/cs): LsMsgPack and LsMsgPack depend on it, so both get them (see docs/Analyzers.md) -->
