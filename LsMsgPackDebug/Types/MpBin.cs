@@ -17,6 +17,7 @@ namespace LsMsgPackDebug {
 
     public override MsgPackTypeId TypeId {
       get {
+        if (_readTypeId != MsgPackTypeId.NeverUsed) return _readTypeId; // as the data has it, also a longer header than needed
 #if !(SILVERLIGHT || WINDOWS_PHONE || NETFX_CORE || PORTABLE)
         if(_truncatedLength > 0)
           return GetTypeId(_truncatedLength);
@@ -62,6 +63,7 @@ namespace LsMsgPackDebug {
       get { return value; }
       set
       {
+        _readTypeId = MsgPackTypeId.NeverUsed;
         if (ReferenceEquals(value, null))
           this.value = new byte[0];
         else if (value is Guid)
@@ -118,6 +120,7 @@ namespace LsMsgPackDebug {
         case MsgPackTypeId.MpBin32: len = ReadLen(data, 4); break;
         default: throw new MsgPackException($"MpBin does not support a type ID of {GetOfficialTypeName(typeId)}.", data.Position - 1, typeId);
       }
+      _readTypeId = typeId;
       ThrowIfTooLong(len, false);
       if(Truncates(len, KeptBytes)) {
         byte[] head;

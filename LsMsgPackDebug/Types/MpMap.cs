@@ -36,6 +36,7 @@ namespace LsMsgPackDebug
 
     public override MsgPackTypeId TypeId {
       get {
+        if (_readTypeId != MsgPackTypeId.NeverUsed) return _readTypeId; // as the data has it, also a longer header than needed
 #if !(SILVERLIGHT || WINDOWS_PHONE || NETFX_CORE || PORTABLE)
         return GetTypeId(value.LongLength);
 #else
@@ -56,6 +57,7 @@ namespace LsMsgPackDebug
       get { return value; }
       set
       {
+        _readTypeId = MsgPackTypeId.NeverUsed;
         if (ReferenceEquals(value, null))
         {
           this.value = new KeyValuePair<object, object>[0];
@@ -174,7 +176,8 @@ namespace LsMsgPackDebug
     public override MsgPackItem Read(MsgPackTypeId typeId, Stream data)
     {
       long len;
-      if (!IsMasked(MsgPackTypeId.MpMap4, typeId, 0x0F, out len))
+      _readTypeId = IsMasked(MsgPackTypeId.MpMap4, typeId, 0x0F, out len) ? MsgPackTypeId.MpMap4 : typeId;
+      if (_readTypeId != MsgPackTypeId.MpMap4)
       {
         switch (typeId)
         {

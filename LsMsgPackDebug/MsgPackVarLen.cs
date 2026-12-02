@@ -28,6 +28,13 @@ namespace LsMsgPackDebug {
     internal bool _lengthUnknown;
 
     /// <summary>
+    /// The type byte the value was read with (fixstr, fixarray and fixmap as their family), <see cref="MsgPackTypeId.NeverUsed"/> for a value
+    /// made in code, given a new value or of unknown length: <see cref="MsgPackItem.TypeId"/> then is the shortest encoding of the length
+    /// (what writing it gives). The data may use a longer header than needed, or claim more than it holds.
+    /// </summary>
+    internal MsgPackTypeId _readTypeId = MsgPackTypeId.NeverUsed;
+
+    /// <summary>
     /// What the explorers show instead of the content of a value above <see cref="MsgPackSettings.TruncateValuesLargerThan"/>.
     /// </summary>
     public const string TooLargeText = "too large for practical debugging";
@@ -293,6 +300,7 @@ namespace LsMsgPackDebug {
         if(chunks != null) {
           if(chunk is null)
             chunk = text ? (MsgPackVarLen)new MpString(_settings) { Value = MpString.DefaultEncoding.GetString(raw) } : new MpBin(_settings) { Value = raw };
+          chunk._readTypeId = text && (b & 0xE0) == 0xA0 ? MsgPackTypeId.MpStr5 : (MsgPackTypeId)b;
           chunk._depth = _depth + 1;
           chunk.SetStoredRange(start, data.Position - start);
           chunks.Add(chunk);

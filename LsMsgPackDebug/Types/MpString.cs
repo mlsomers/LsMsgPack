@@ -20,6 +20,7 @@ namespace LsMsgPackDebug
 
     public override MsgPackTypeId TypeId {
       get {
+        if (_readTypeId != MsgPackTypeId.NeverUsed) return _readTypeId; // as the data has it, also a longer header than needed
         if (_truncatedLength > 0)
           return GetTypeId(_truncatedLength);
         return GetTypeId(encoding.GetByteCount(value)); // not the bytes themselves: the explorers ask it of every item they show
@@ -84,7 +85,11 @@ namespace LsMsgPackDebug
     public override object Value
     {
       get { return value; }
-      set { this.value = ReferenceEquals(value, null) ? string.Empty : value.ToString(); }
+      set
+      {
+        _readTypeId = MsgPackTypeId.NeverUsed;
+        this.value = ReferenceEquals(value, null) ? string.Empty : value.ToString();
+      }
     }
 
     /// <summary>
@@ -161,7 +166,8 @@ namespace LsMsgPackDebug
     public override MsgPackItem Read(MsgPackTypeId typeId, Stream data)
     {
       long len;
-      if (!IsMasked(MsgPackTypeId.MpStr5, typeId, 0x1F, out len))
+      _readTypeId = IsMasked(MsgPackTypeId.MpStr5, typeId, 0x1F, out len) ? MsgPackTypeId.MpStr5 : typeId;
+      if (_readTypeId != MsgPackTypeId.MpStr5)
       {
         switch (typeId)
         {

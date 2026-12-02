@@ -248,7 +248,7 @@ namespace LsMsgPackUnitTests
 
       Assert.IsTrue(str.IsTruncated);
       Assert.AreEqual(length, str.OriginalLength);
-      Assert.AreEqual(MsgPackTypeId.MpStr16, str.TypeId);
+      Assert.AreEqual(MsgPackTypeId.MpStr32, str.TypeId); // the header of the data, not the shortest one for its length
       string a100 = new string('a', 100);
       Assert.AreEqual($"{a100} ... {MsgPackVarLen.TooLargeText} ... {a100}", str.Value);
       // The hex views show the bytes of those characters

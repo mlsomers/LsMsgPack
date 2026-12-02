@@ -233,8 +233,8 @@ namespace LsMsgPackMcp
     }
 
     /// <summary>
-    /// The encoding as the type byte in the data says. <see cref="MsgPackItem.TypeId"/> is computed from the value, so it names the smallest
-    /// encoding (a str 16 holding 3 bytes became a fixstr) and the encoding of what could be read of an item that ends early.
+    /// The encoding as the type byte in the data says: for what was read as MsgPack the same as <see cref="MsgPackItem.TypeId"/>, from the data
+    /// also for the items the recognizers make of what is no MsgPack (a SignalR length prefix or handshake).
     /// </summary>
     public MsgPackTypeId Encoding(MsgPackItem item)
     {
