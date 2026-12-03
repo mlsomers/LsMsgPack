@@ -27,6 +27,18 @@
 
   <!-- The Marketplace shows them as "What's New": newest version first -->
   <change-notes><![CDATA[
+    <h3>Unreleased</h3>
+    <ul>
+      <li>Opening data is faster and takes less memory: invoices and small dictionaries 1.4-1.8x as fast, a 34 MB file in 3.6 instead of
+      5.6 seconds with at most 2.0 instead of 3.2 GB; text that is not all ASCII is decoded in one pass</li>
+      <li>The tree, the properties and the hex colors show the type byte of the data, not the shortest type for the value: an array 16 of
+      two items is no longer shown as a fixarray, its length bytes are colored, and an empty array or map with a length header gets the
+      warning about its wasted bytes</li>
+      <li>Data that ends early says what it claims: "the array claims 1000 items, the data ends after 3", "the value claims 16 bytes, the
+      data has 10 left"</li>
+      <li>MCP server: <code>msgpack_read_as_class</code> names the error where the data broke instead of "the data has an error", and reads
+      collections written by their properties (<code>[SerializeEnumerable]</code> with <code>SerializeProperties</code>) into another class</li>
+    </ul>
     <h3>2026.12.1.2</h3>
     <ul>
       <li>The plugin finds its own version and files (the inspector, the MCP server) without the IDE's internal API</li>
