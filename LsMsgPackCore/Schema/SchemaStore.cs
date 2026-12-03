@@ -273,9 +273,13 @@ namespace LsMsgPack
       if (!settings._completeSchemas || root is null)
         return session;
       MsgPackOptions sessionSettings = session.Apply(settings); // the properties are resolved as the writes will (the entries remember them, see IndexedSchemaTypeResolver.TryAssignIds)
-      List<Type> types = SchemaTypes.Of(root, sessionSettings);
+      List<Type> types = SchemaTypes.Of(root, sessionSettings, out HashSet<Type> byProperties);
       for (int t = 0; t < types.Count; t++)
-        session.Resolver.GetComplex(types[t], sessionSettings);
+      {
+        ComplexTypeDef def = session.Resolver.GetComplex(types[t], sessionSettings);
+        if (def.IsCollection && byProperties.Contains(types[t])) // GetComplex leaves the properties of a collection to the writes: here in the order they resolve them (FullPropertyInfo.GetSerializedProps)
+          def.ParseProps(FullPropertyInfo.GetStaticallyIncludedProps(types[t], sessionSettings), sessionSettings);
+      }
       return session;
     }
 

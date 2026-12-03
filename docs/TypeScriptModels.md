@@ -101,7 +101,7 @@ This works because the server makes **complete schemas** (`LsMsgPackHttpOptions.
 When they differ anyway, nothing breaks: the response carries its schema inline, and the client keeps it as it keeps any other. That happens when:
 
 - the classes or the server's options changed since the set was generated (generate it again);
-- a value has a class the complete schema does not have: a value in a property declared as `object`, a class of an assembly the root type does not reach, a collection in a property declared as an interface (`IEnumerable<Address>` holding a `List<Address>` gets a type id). The schema grows, once per server process.
+- a value has a class the complete schema does not have: a value in a property declared as `object`, a class of an assembly the root type does not reach, a collection in a property declared as an interface of the framework (`IEnumerable<Address>` holding a `List<Address>` gets a type id). The schema grows, once per server process.
 
 ## How it relates to the other generators
 

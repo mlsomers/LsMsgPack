@@ -63,12 +63,12 @@ namespace LsMsgPack
     /// <param name="settings">The <see cref="MsgPackSettings.EndianAction"/> of the lengths, null for <see cref="Canonical"/></param>
     internal static List<ComplexTypeDef> Parse(byte[] raw, MsgPackOptions settings)
     {
-      return Parse(raw, settings, out SchemaVersion _, out int _);
+      return Parse(raw, settings, out SchemaVersion _, out int _, out int _);
     }
 
     internal static List<ComplexTypeDef> Parse(byte[] raw, MsgPackOptions settings, out SchemaVersion version)
     {
-      return Parse(raw, settings, out version, out int _);
+      return Parse(raw, settings, out version, out int _, out int _);
     }
 
     /// <summary>
@@ -78,9 +78,11 @@ namespace LsMsgPack
     /// </summary>
     /// <param name="version">The version of the schema</param>
     /// <param name="rootEntry">Version 2: the entry of the objects the root holds (see <see cref="ReadValueEntry"/>), otherwise -1</param>
-    internal static List<ComplexTypeDef> Parse(byte[] raw, MsgPackOptions settings, out SchemaVersion version, out int rootEntry)
+    /// <param name="rootTypeOffset">Version 2: where the type of the root starts (see <see cref="TypeAt"/>), otherwise -1</param>
+    internal static List<ComplexTypeDef> Parse(byte[] raw, MsgPackOptions settings, out SchemaVersion version, out int rootEntry, out int rootTypeOffset)
     {
       rootEntry = -1;
+      rootTypeOffset = -1;
       if (settings is null)
         settings = Canonical;
       MemoryStream stream = new MemoryStream(raw, false);
@@ -95,7 +97,7 @@ namespace LsMsgPack
         long props = ReadArrayLength(stream, ReadByte(stream, null), null, settings);
         if (typeName.Length == 0) // the root of version 2: [["@", type]], the last entry
         {
-          if (t != types - 1 || props != 1 || ReadItem(stream, settings, out bool content, out rootEntry, out int _) != DescribedSchema.ContentName || !content)
+          if (t != types - 1 || props != 1 || ReadItem(stream, settings, out bool content, out rootEntry, out rootTypeOffset) != DescribedSchema.ContentName || !content)
             throw InvalidSchema();
           version = SchemaVersion.Described;
           break;
@@ -238,7 +240,7 @@ namespace LsMsgPack
 
     /// <summary>
     /// A type of version 2 (see <see cref="DescribedSchema"/>) as a tree: an entry index (long), a kind (string), <c>[kind, ...]</c> (object[]), null for anything else (other readers' additions).
-    /// Parsed when it is needed (a value kept as extension data, KeptValues.WithoutSchema), from where <see cref="Parse(byte[], MsgPackOptions, out SchemaVersion, out int)"/> found it.
+    /// Parsed when it is needed (a value kept as extension data, KeptValues.WithoutSchema), from where <see cref="Parse(byte[], MsgPackOptions, out SchemaVersion, out int, out int)"/> found it.
     /// </summary>
     /// <param name="offset">Where the type starts, -1 for none (null)</param>
     /// <param name="settings">The byte order of the schema's lengths and numbers, null for <see cref="Canonical"/></param>
@@ -248,6 +250,26 @@ namespace LsMsgPack
         return null;
       MemoryStream stream = new MemoryStream(raw, false) { Position = offset };
       return ReadTypeTree(stream, settings ?? Canonical, 1);
+    }
+
+    /// <summary>
+    /// A type of version 2 holds the objects of its entry (<see cref="ReadValueEntry"/>) in a collection: <c>["list", T]</c> or the values of <c>["dict", K, V]</c> on the way to it, not as the value itself.
+    /// </summary>
+    /// <param name="offset">Where the type starts (<see cref="TypeAt"/>), -1 for none (false)</param>
+    internal static bool HoldsInCollection(byte[] raw, int offset, MsgPackOptions settings)
+    {
+      object type = TypeAt(raw, offset, settings);
+      for (int depth = 0; depth <= MaxValueDepth; depth++)
+      {
+        object[] items = type as object[];
+        string kind = items != null && items.Length > 1 ? items[0] as string : null;
+        if (kind == "list" || kind == "dict")
+          return true;
+        if (kind != "?" && kind != "struct")
+          return false;
+        type = items[1];
+      }
+      return false;
     }
 
     private static object ReadTypeTree(Stream stream, MsgPackOptions settings, int depth)
