@@ -50,17 +50,17 @@
   // ratio: LsMsgPack bytes on the wire per JSON byte on the wire; write: how many times as fast LsMsgPack writes;
   // jsonWriteNs: System.Text.Json write time per uncompressed JSON byte; wire: JSON bytes on the wire per uncompressed JSON byte.
   const KB = 1024, GB = 1e9;
-  const invoiceWriteNs = 16.28e6 / 20 / (330.6 * KB);
+  const invoiceWriteNs = 16.25e6 / 20 / (330.6 * KB);
   const profiles = [
-    { label: 'Business records over HTTP (invoices)', ratio: 166.9 / 316.7, write: 16.28 / 3.03, jsonWriteNs: invoiceWriteNs, wire: 1 },
+    { label: 'Business records over HTTP (invoices)', ratio: 166.9 / 316.7, write: 16.25 / 3.18, jsonWriteNs: invoiceWriteNs, wire: 1 },
     // TypeScriptClient.md: both gzipped by the web server; the timings leave the gzip CPU out.
-    { label: 'Business records over HTTP, web server gzip', ratio: 38.0 / 42.1, write: 16.28 / 3.03, jsonWriteNs: invoiceWriteNs, wire: 42.1 / 316.7,
+    { label: 'Business records over HTTP, web server gzip', ratio: 38.0 / 42.1, write: 16.25 / 3.18, jsonWriteNs: invoiceWriteNs, wire: 42.1 / 316.7,
       note: 'Gzip here is the web server\'s response compression (ASP.NET Core, IIS, nginx, a CDN), not LsMsgPack: both formats gzipped, traffic as billed.' },
     // Compression.md: LZ4 Block (LsMsgPack.Lz4) against uncompressed System.Text.Json, 100 invoices, one run.
     { label: 'Business records, MsgPack LZ4 compressed', ratio: 59751 / 330710, write: 0.94 / 0.43, jsonWriteNs: 0.94e6 / 330710, wire: 1,
       note: 'LZ4 by LsMsgPack itself (the LsMsgPack.Lz4 package), against uncompressed JSON.' },
-    { label: 'Mostly numbers (game snapshots)', ratio: 826 / 2928, write: 18.46 / 1.53, jsonWriteNs: 18460 / 2928, wire: 1 },
-    { label: 'Tiny messages (190 bytes, arrays)', ratio: 45 / 190, write: 1302 / 106, jsonWriteNs: 1302 / 190, wire: 1 },
+    { label: 'Mostly numbers (game snapshots)', ratio: 826 / 2928, write: 18.32 / 1.48, jsonWriteNs: 18320 / 2928, wire: 1 },
+    { label: 'Tiny messages (190 bytes, arrays)', ratio: 45 / 190, write: 1287 / 108, jsonWriteNs: 1287 / 190, wire: 1 },
   ];
 
   const $ = id => document.getElementById(id);
