@@ -11,6 +11,9 @@
     <AssemblyName>LsMsgPackVisualStudioPlugin</AssemblyName>
     <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
+    <!-- NuGet restores this old-style project too, so the packages of the projects it references (K4os.Compression.LZ4 of LsMsgPack.Lz4,
+         System.Memory...) are copied to the output; without it only what MSBuild finds elsewhere (Visual Studio's PublicAssemblies) is -->
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
