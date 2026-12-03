@@ -21,7 +21,7 @@ public static class P {
     if (depth > 6) return "...";
     if (o is null) return "null";
     Type t = o.GetType();
-    if (o is string str) return "\"" + (str.Length > 40 ? str.Substring(0, 40) + "..(" + str.Length + ")" : str) + "\"";
+    if (o is string str) return "\"" + (str.Length > 40 ? str.Substring(0, 40) + "..(" + str.Length + " " + BitConverter.ToString(System.Security.Cryptography.SHA256.HashData(Encoding.Unicode.GetBytes(str))).Replace("-", "").Substring(0, 16) + ")" : str) + "\"";
     if (o is byte[] b) return "bin(" + b.Length + ":" + BitConverter.ToString(b, 0, Math.Min(b.Length, 20)) + ")";
     if (o is DateTime dt) return "DateTime(" + dt.ToUniversalTime().Ticks + "," + dt.Kind + ")";
     if (t.IsPrimitive || o is decimal || t.IsEnum || o is Guid || o is DateTimeOffset) return t.Name + ":" + Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture);

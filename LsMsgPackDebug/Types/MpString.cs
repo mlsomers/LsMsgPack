@@ -63,10 +63,10 @@ namespace LsMsgPackDebug
 
     private void Keep(byte[] head, int headOffset, int headCount, byte[] tail, int tailOffset, int tailCount, out string first, out string last)
     {
-      first = encoding.GetString(head, headOffset, headCount);
+      first = LsMsgPack.Meta.Utf8Text.Decode(encoding, head, headOffset, headCount);
       if (first.Length > KeptCharacters)
         first = first.Substring(0, char.IsHighSurrogate(first[KeptCharacters - 1]) ? KeptCharacters - 1 : KeptCharacters);
-      last = encoding.GetString(tail, tailOffset, tailCount);
+      last = LsMsgPack.Meta.Utf8Text.Decode(encoding, tail, tailOffset, tailCount);
       if (last.Length > KeptCharacters)
       {
         int from = last.Length - KeptCharacters;
@@ -124,7 +124,7 @@ namespace LsMsgPackDebug
       }
       set
       {
-        this.value = encoding.GetString(value);
+        this.value = LsMsgPack.Meta.Utf8Text.Decode(encoding, value, 0, value.Length);
       }
     }
 

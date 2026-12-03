@@ -549,7 +549,7 @@ namespace LsMsgPack.Streaming
         return (string)ReadWhole();
       Expect(MsgPackTokenType.String);
       BufferPayload();
-      return _length == 0 ? string.Empty : MsgPackOptions.StringEncoding.GetString(_buf, _pos, (int)_length);
+      return _length == 0 ? string.Empty : LsMsgPack.Meta.Utf8Text.Decode(MsgPackOptions.StringEncoding, _buf, _pos, (int)_length);
     }
 
     /// <summary>

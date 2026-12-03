@@ -18,6 +18,8 @@
   <!-- Trimmed and NativeAOT apps get warnings where their use of the library is unsafe (the analyzers only run for .NET targets; the .NET Standard builds have the same annotations, polyfilled in Core) -->
   <PropertyGroup Condition="'$(TargetFramework)'=='net8.0'">
     <IsAotCompatible>true</IsAotCompatible>
+    <!-- for [SkipLocalsInit] (Meta/Utf8Text.cs); there is no unsafe code -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!-- The analyzers (and their code fixes) ship in this package (analyzers/dotnet/cs): LsMsgPack and LsMsgPack depend on it, so both get them (see docs/Analyzers.md) -->

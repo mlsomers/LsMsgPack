@@ -1431,5 +1431,47 @@ namespace LsMsgPackUnitTests
       public override void SetLength(long value) { throw new NotSupportedException(); }
       public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
     }
+
+    /// <summary>
+    /// <see cref="MsgPackStreamReader.GetString"/>: ASCII, other UTF-8 and bytes that are not UTF-8, short and long, the same strings as <c>Encoding.UTF8.GetString</c>.
+    /// </summary>
+    [TestMethod]
+    public void GetString_ReadsAsTheEncoding()
+    {
+      List<byte[]> texts = new List<byte[]>();
+      foreach (int length in new[] { 0, 1, 5, 31, 40, 255, 256, 300, 5000 })
+      {
+        byte[] ascii = new byte[length];
+        for (int t = 0; t < length; t++)
+          ascii[t] = (byte)('a' + t % 26);
+        texts.Add(ascii);
+        byte[] utf8 = Encoding.UTF8.GetBytes(new string('\u00e9', length / 2) + new string('x', length % 2));
+        texts.Add(utf8);
+        if (length > 0)
+        {
+          byte[] invalid = (byte[])ascii.Clone();
+          invalid[length / 2] = 0xFF;
+          texts.Add(invalid);
+        }
+      }
+      MemoryStream ms = new MemoryStream();
+      ms.WriteByte(0xDD); // array 32
+      ms.Write(new byte[] { 0, 0, (byte)(texts.Count >> 8), (byte)texts.Count }, 0, 4);
+      foreach (byte[] text in texts)
+      {
+        ms.WriteByte(0xDB); // str 32
+        ms.Write(new byte[] { (byte)(text.Length >> 24), (byte)(text.Length >> 16), (byte)(text.Length >> 8), (byte)text.Length }, 0, 4);
+        ms.Write(text, 0, text.Length);
+      }
+      using (MsgPackStreamReader reader = Reader(ms.ToArray()))
+      {
+        reader.Read();
+        foreach (byte[] text in texts)
+        {
+          reader.Read();
+          Assert.AreEqual(Encoding.UTF8.GetString(text), reader.GetString(), $"{text.Length} bytes");
+        }
+      }
+    }
   }
 }
