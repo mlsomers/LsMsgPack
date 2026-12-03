@@ -1,7 +1,7 @@
 ﻿using System.Reflection;
 
-[assembly: AssemblyVersion("2026.12.1.2")]
-[assembly: AssemblyFileVersion("2026.12.1.2")]
+[assembly: AssemblyVersion("2026.12.3.1")]
+[assembly: AssemblyFileVersion("2026.12.3.1")]
 [assembly: AssemblyCompany("Matheu Louis Somers")]
 [assembly: AssemblyCopyright("Copyright © Matheu Louis Somers 2015-2026")]
 [assembly: AssemblyProduct("LsMsgPack")]

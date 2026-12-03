@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.3
 
 - Opening data is faster and takes less memory: invoices and small dictionaries 1.4-1.8x as fast, a 34 MB file in 3.6 instead of 5.6 seconds with at most 2.0 instead of 3.2 GB. Text that is not all ASCII is decoded in one pass.
 - The tree, the properties and the hex colors show the type byte of the data, not the shortest type for the value: an array 16 of two items is no longer shown as a fixarray, its length bytes are colored, and an empty array or map with a length header gets the warning about its wasted bytes.
