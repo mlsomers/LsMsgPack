@@ -94,6 +94,17 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
+    <!-- LZ4 compressed bodies (MsgPackExplorer falls back to showing them as they are without these) -->
+    <Content Include="..\..\MsgPackExplorer\bin\Release\LsMsgPack.Lz4.dll">
+      <Link>Debugger\Visualizers\LsMsgPack.Lz4.dll</Link>
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <Content Include="..\..\MsgPackExplorer\bin\Release\K4os.Compression.LZ4.dll">
+      <Link>Debugger\Visualizers\K4os.Compression.LZ4.dll</Link>
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
     <Content Include="..\..\MsgPackExplorer\bin\Release\LsMsgPackVisualStudioPlugin.dll">
       <Link>Debugger\Visualizers\LsMsgPackVisualStudioPlugin.dll</Link>
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>

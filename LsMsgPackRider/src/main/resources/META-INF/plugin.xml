@@ -27,7 +27,7 @@
 
   <!-- The Marketplace shows them as "What's New": newest version first -->
   <change-notes><![CDATA[
-    <h3>Unreleased</h3>
+    <h3>2026.12.3.1</h3>
     <ul>
       <li>Opening data is faster and takes less memory: invoices and small dictionaries 1.4-1.8x as fast, a 34 MB file in 3.6 instead of
       5.6 seconds with at most 2.0 instead of 3.2 GB; text that is not all ASCII is decoded in one pass</li>

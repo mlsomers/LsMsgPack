@@ -68,7 +68,10 @@ namespace MsgPackExplorer {
 
     // The netstandard2.0 libraries use System.Memory (Span), which .NET Framework does not have.
     // Copied when the build placed them next to the explorer, the host (Fiddler, Visual Studio) may already have them.
+    // LsMsgPack.Lz4 and K4os decompress LZ4 compressed bodies; without them the explorer shows those bodies as they are.
     private static readonly string[] dependencies = new[] {
+      "LsMsgPack.Lz4.dll",
+      "K4os.Compression.LZ4.dll",
       "System.Memory.dll",
       "System.Buffers.dll",
       "System.Numerics.Vectors.dll",

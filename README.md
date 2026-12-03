@@ -161,6 +161,8 @@ In order to use this tool as a Fiddler plugin, copy the following files to the F
 - LsMsgPackFiddlerInspector.dll
 - LsMsgPackDebug.dll
 - LsMsgPack.Core.dll
+- ObjectDebugger.dll
+- LsMsgPack.Lz4.dll and K4os.Compression.LZ4.dll (optional: without them LZ4 compressed bodies are shown as they are)
 - System.Memory.dll
 - System.Buffers.dll
 - System.Numerics.Vectors.dll
