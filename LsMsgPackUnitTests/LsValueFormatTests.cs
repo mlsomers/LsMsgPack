@@ -357,5 +357,51 @@ namespace LsMsgPackUnitTests
         }
       }
     }
+
+    /// <summary>
+    /// Text that is not all ASCII is decoded into a buffer on the stack (up to 256 chars), a pooled one (up to 1M chars) or by <c>Encoding.GetString</c> (Core's <c>Utf8Text</c>, both serializers): around each limit
+    /// the same strings as <c>Encoding.UTF8.GetString</c>, also with bytes that are not UTF-8, as strs of every header size.
+    /// </summary>
+    [TestMethod]
+    public void NonAsciiStrs_AroundTheDecodeBuffers_ReadAsTheEncoding()
+    {
+      LsMsgPackSerializer serializer = new LsMsgPackSerializer(new LsMsgPackOptions { UseIndexedSchema = false });
+      MsgPackSettings debug = new MsgPackSettings { UseIndexedSchema = false };
+      List<int> lengths = new List<int>();
+      for (int length = 250; length <= 262; length++)
+        lengths.Add(length);
+      lengths.AddRange(new[] { 4000, (1 << 20) - 2, (1 << 20) - 1, 1 << 20, (1 << 20) + 1 });
+      foreach (int length in lengths)
+      {
+        foreach (string kind in new[] { "\u00e9", "\u65e5", "\U0001F600", "invalid" })
+        {
+          byte[] text = new byte[length];
+          for (int t = 0; t < length; t++)
+            text[t] = (byte)('a' + t % 26);
+          if (kind == "invalid")
+          {
+            for (int t = 0; t < length; t += 7)
+              text[t] = (byte)(t % 2 == 0 ? 0xFF : 0xC3);
+          }
+          else
+          {
+            byte[] encoded = System.Text.Encoding.UTF8.GetBytes(kind);
+            for (int t = 0; t + encoded.Length <= length; t += 11)
+              Array.Copy(encoded, 0, text, t, encoded.Length);
+          }
+          byte[] data = new byte[length + 5];
+          data[0] = 0xDB; // str 32
+          data[1] = (byte)(length >> 24);
+          data[2] = (byte)(length >> 16);
+          data[3] = (byte)(length >> 8);
+          data[4] = (byte)length;
+          text.CopyTo(data, 5);
+          string expected = System.Text.Encoding.UTF8.GetString(text);
+          Assert.AreEqual(expected, serializer.Deserialize<string>(data), $"{kind} in {length} bytes");
+          Assert.AreEqual(expected, MsgPackSerializer.Deserialize(typeof(string), data, debug), $"{kind} in {length} bytes, LsMsgPackDebug");
+          Assert.AreEqual(expected, serializer.Deserialize<string[]>(serializer.Serialize(new[] { expected }))[0], $"{kind} in {length} bytes, written");
+        }
+      }
+    }
   }
 }

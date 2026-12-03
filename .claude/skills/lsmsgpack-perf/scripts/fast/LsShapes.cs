@@ -160,6 +160,8 @@ public static class LsShapes
       Make("bool-array", new BoolArray { Values = numbers.Select(x => x % 3 == 0).ToArray() }),
       Make("list-guid", new ListGuids { Values = numbers.Select(x => new Guid(x, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)).ToList() }),
       Make("string-array", new StringArray { Values = texts }),
+      Make("string-array-cyrillic", new StringArray { Values = Enumerable.Range(0, 100).Select(x => "Привет мир номер " + x).ToArray() }),
+      Make("list-of-objects-names", new ListItems { Values = Enumerable.Range(0, 20).Select(x => new Item { Id = x, Name = new[] { "Zoë Müller", "José Peña", "Håkon Sørensen", "François Lefèvre" }[x % 4] + " " + x, Price = x * 1.25 }).ToList() }),
       Make("bytes-64k", new Blob { Value = blob }),
       Make("ascii-10k", new LongText { Value = ascii }),
       Make("unicode-10k", new LongText { Value = unicode }),

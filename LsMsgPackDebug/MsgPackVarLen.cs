@@ -299,7 +299,7 @@ namespace LsMsgPackDebug {
         }
         if(chunks != null) {
           if(chunk is null)
-            chunk = text ? (MsgPackVarLen)new MpString(_settings) { Value = MpString.DefaultEncoding.GetString(raw) } : new MpBin(_settings) { Value = raw };
+            chunk = text ? (MsgPackVarLen)new MpString(_settings) { Value = LsMsgPack.Meta.Utf8Text.Decode(MpString.DefaultEncoding, raw, 0, raw.Length) } : new MpBin(_settings) { Value = raw };
           chunk._readTypeId = text && (b & 0xE0) == 0xA0 ? MsgPackTypeId.MpStr5 : (MsgPackTypeId)b;
           chunk._depth = _depth + 1;
           chunk.SetStoredRange(start, data.Position - start);

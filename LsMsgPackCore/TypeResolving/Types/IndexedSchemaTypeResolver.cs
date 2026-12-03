@@ -264,6 +264,11 @@ namespace LsMsgPack.TypeResolving.Types
     /// </summary>
     internal int RootEntry = -1;
 
+    /// <summary>
+    /// A schema of version 2 read from the data: where the type of the root starts (SchemaBytes.TypeAt), -1 when not known.
+    /// </summary>
+    internal int RootTypeOffset = -1;
+
     // The root types BindReaderTypes was called for (the last one checked without a lookup)
     private volatile Type _lastBoundRoot;
     private ConcurrentDictionary<Type, bool> _boundRoots;
@@ -283,8 +288,10 @@ namespace LsMsgPack.TypeResolving.Types
 
     /// <summary>
     /// Reading into other classes than the writer used (e.g. a DTO into an entity): the values of an object only say which property of the writer's class they are (an index into its entry),
-    /// not which class that was. The root of the payload is the first entry of the schema, and the other classes follow from the properties both sides have:
+    /// not which class that was. The root of the payload is the first entry of the schema (see <see cref="RootDef"/>), and the other classes follow from the properties both sides have:
     /// the writer's class of a property is the declared type of the writer's property with the same name (also of collection elements, dictionary values and nullables).
+    /// A collection written as a map (<see cref="WrittenAsMap"/>: its properties) is an object of its own entry, its elements those of its content or of its properties.
+    /// Classes are paired where both sides hold one object of them, or both a collection of them (see <see cref="Enqueue"/>).
     /// Adds an entry for each class that is read this way (the entry of the writer's class), so the values are matched by name. Does nothing when the root class is in the schema.
     /// <para>Without the writer's classes (their names are not resolved, e.g. a client of a server) the types of a schema of version 2 say which entries the properties hold (<see cref="ComplexTypeDef.ValueEntries"/>), and the root is its root entry;
     /// a schema of version 1 only pairs the root (the first entry).</para>
@@ -334,17 +341,17 @@ namespace LsMsgPack.TypeResolving.Types
     {
       Dictionary<Type, ComplexTypeDef> aliases = new Dictionary<Type, ComplexTypeDef>();
       ambiguous = new Dictionary<Type, Type[]>();
-      Type reader = ObjectTypeOf(root, 0, settings);
+      Type reader = ObjectTypeOf(root, null, settings, out bool readsElements);
       if (reader is null || ByTypeId.Count == 0 || HasOwnEntry(reader))
-        return aliases;
-      ComplexTypeDef start = HeldBy(RootDef(), root, reader);
-      if (start is null)
         return aliases;
 
       Dictionary<Type, List<ComplexTypeDef>> conflicts = new Dictionary<Type, List<ComplexTypeDef>>();
       HashSet<KeyValuePair<Type, ComplexTypeDef>> visited = new HashSet<KeyValuePair<Type, ComplexTypeDef>>();
       Queue<KeyValuePair<Type, ComplexTypeDef>> pairs = new Queue<KeyValuePair<Type, ComplexTypeDef>>();
-      pairs.Enqueue(new KeyValuePair<Type, ComplexTypeDef>(reader, start));
+      ComplexTypeDef start = RootDef(reader, selection, settings, out bool? writesElements);
+      if (writesElements is null && start != null && start.Type != null && ValueConverter.IsCollection(reader))
+        Enqueue(pairs, reader, false, start, true, settings); // the writer's root is an object of the first entry's class or a collection of them: both (a wrong one conflicts with what the properties pair)
+      Enqueue(pairs, reader, readsElements, start, writesElements, settings);
       while (pairs.Count > 0)
       {
         KeyValuePair<Type, ComplexTypeDef> pair = pairs.Dequeue();
@@ -352,8 +359,8 @@ namespace LsMsgPack.TypeResolving.Types
         ComplexTypeDef def = pair.Value;
         if (read == def.Type || !visited.Add(pair))
           continue;
-        if (def.IsCollection || HasOwnEntry(read))
-          continue; // the reader's class has its own entry (and its own properties below it)
+        if ((def.IsCollection && def.Props.Count == 0) || HasOwnEntry(read))
+          continue; // the entry of a collection written as its elements (a type id), or the reader's class has its own entry (and its own properties below it)
 
         if (aliases.TryGetValue(read, out ComplexTypeDef earlier) && !ReferenceEquals(earlier, def))
         {
@@ -367,15 +374,23 @@ namespace LsMsgPack.TypeResolving.Types
         }
         aliases[read] = def;
 
+        if (ValueConverter.IsCollection(read)) // a collection written as a map: its elements are the objects of the writer's content ({ "@": elements, ...properties })
+        {
+          Type element = ElementObjectTypeOf(read, settings);
+          ComplexTypeDef content = element is null ? null : ContentOf(def, settings);
+          if (content != null)
+            pairs.Enqueue(new KeyValuePair<Type, ComplexTypeDef>(element, content));
+        }
+
         MemberInfo[] readProps = FullPropertyInfo.GetMembers(read, selection);
         for (int t = 0; t < readProps.Length; t++)
         {
           MemberInfo readProp = readProps[t];
-          Type readType = WrittenTypeOf(readProp);
-          Type readValue = ObjectTypeOf(readType, 0, settings);
-          ComplexTypeDef next = readValue is null ? null : HeldBy(ValueDef(def, readProp.Name, ignoreCase, selection, settings), readType, readValue);
-          if (next != null)
-            pairs.Enqueue(new KeyValuePair<Type, ComplexTypeDef>(readValue, next));
+          Type readValue = ObjectTypeOf(WrittenTypeOf(readProp), EnumerableAttributeOf(readProp), settings, out bool readsMany);
+          if (readValue is null)
+            continue;
+          ComplexTypeDef next = ValueDef(def, readProp.Name, ignoreCase, selection, settings, out bool? writesMany);
+          Enqueue(pairs, readValue, readsMany, next, writesMany, settings);
         }
       }
 
@@ -393,40 +408,155 @@ namespace LsMsgPack.TypeResolving.Types
     }
 
     /// <summary>
-    /// The entry of the root's class: the first entry (the writer adds the entries depth first: the class of the root, or of the first element of a root collection) when its class was found,
-    /// otherwise the root of a schema of version 2, otherwise the first entry when it has properties (the reader has none of the writer's classes).
+    /// Pairs the class of the objects a value of the reader holds with the writer's entry of the same place, where both hold one object of them or both a collection of them.
+    /// Otherwise a collection of the reader where the writer had one object (a collection written as a map with its elements) takes the entry of that object's content,
+    /// and a collection the reader writes as a map where the writer had a collection (its elements, an array) pairs its elements.
     /// </summary>
-    private ComplexTypeDef RootDef()
+    /// <param name="readsElements">The reader's value is a collection of objects of <paramref name="read"/> (see <see cref="ObjectTypeOf"/>)</param>
+    /// <param name="def">The writer's entry, null for none</param>
+    /// <param name="writesElements">The writer's value is a collection of objects of <paramref name="def"/>; null when not known (a schema of version 1 without the writer's classes): as the reader's</param>
+    private void Enqueue(Queue<KeyValuePair<Type, ComplexTypeDef>> pairs, Type read, bool readsElements, ComplexTypeDef def, bool? writesElements, MsgPackOptions settings)
     {
-      ComplexTypeDef first = ByTypeId[0];
-      if (first.Type != null)
-        return first.IsCollection ? null : first;
-      if (RootEntry >= 0)
-        return RootEntry < ByTypeId.Count ? ByTypeId[RootEntry] : null;
-      return first.Props.Count > 0 ? first : null;
+      if (read is null || def is null)
+        return;
+      bool writes = writesElements ?? readsElements;
+      if (readsElements == writes)
+      {
+        pairs.Enqueue(new KeyValuePair<Type, ComplexTypeDef>(read, def));
+        return;
+      }
+      if (readsElements)
+      {
+        ComplexTypeDef content = ContentOf(def, settings);
+        if (content != null)
+          pairs.Enqueue(new KeyValuePair<Type, ComplexTypeDef>(read, content));
+        return;
+      }
+      Type element = ValueConverter.IsCollection(read) ? ElementObjectTypeOf(read, settings) : null;
+      if (element != null)
+        pairs.Enqueue(new KeyValuePair<Type, ComplexTypeDef>(element, def));
     }
 
     /// <summary>
-    /// A collection of the reader (<paramref name="objectType"/> is its element) read from an entry of the writer's collection with properties (version 2: <c>["@", ["list", k]]</c> and properties,
-    /// see SerializeEnumerableAttribute): its elements are objects of the entry of the content. Otherwise the entry itself.
+    /// The entry of the root's value, and whether the root is a collection of its objects: the root entry of a schema of version 2, otherwise the first entry (the writer adds the entries depth first:
+    /// the class of the root, or of the first element of a root collection; a collection written as a map is the root's class there too, an object of it), except where the entry of
+    /// a collection written as a map follows the classes of its elements (see <see cref="RootAfterItsElements"/>). Without the writer's classes the first entry when it has properties (for a reader's collection: of its elements).
     /// </summary>
-    private ComplexTypeDef HeldBy(ComplexTypeDef def, Type declared, Type objectType)
+    /// <param name="reader">The class of the objects the reader's root holds (see <see cref="ObjectTypeOf"/>)</param>
+    /// <param name="elements">The root is a collection of objects of the entry, null when not known (as the reader's; with the writer's classes, for a reader's collection written as a map: both)</param>
+    private ComplexTypeDef RootDef(Type reader, MemberSelection selection, MsgPackOptions settings, out bool? elements)
     {
-      if (def is null || def.ContentEntry < 0 || def.ContentEntry >= ByTypeId.Count || objectType == (Nullable.GetUnderlyingType(declared) ?? declared))
-        return def;
-      return ByTypeId[def.ContentEntry];
+      elements = null;
+      if (RootEntry >= 0)
+        return DescribedRoot(out elements);
+      ComplexTypeDef first = ByTypeId[0];
+      if (first.Type is null)
+      {
+        if (ValueConverter.IsCollection(reader))
+          elements = true; // version 1 does not say which: its elements (the collection paired as an object would leave its nested objects without entries, or with the wrong one if they were paired too)
+        return first.Props.Count > 0 ? first : null;
+      }
+      if (first.IsCollection)
+      {
+        if (first.Props.Count == 0 || !WrittenAsMap(CollectionInfo.Get(first.Type).Attribute))
+          return null; // a collection written as its elements (a type id)
+        elements = false;
+        return first;
+      }
+      ComplexTypeDef collection = RootAfterItsElements(first, selection, settings);
+      if (collection is null)
+        return first;
+      elements = false;
+      return collection;
+    }
+
+    /// <summary>
+    /// The root collection written as a map whose entry follows the classes of its elements: a writer resolves the elements before the properties, so a collection written with both gets its entry
+    /// after them (without <see cref="MsgPackOptions.CompleteSchemas"/>; complete schemas of versions up to 2026.11.30.1 listed every such collection after them, Schema/SchemaTypes now adds it first).
+    /// It is the first entry of a collection written as a map; that is the root's when it is a collection of the first entry's class and no class of the schema holds it (otherwise it is a value below the root).
+    /// Null when there is none.
+    /// </summary>
+    private ComplexTypeDef RootAfterItsElements(ComplexTypeDef first, MemberSelection selection, MsgPackOptions settings)
+    {
+      for (int t = 1; t < ByTypeId.Count; t++)
+      {
+        ComplexTypeDef def = ByTypeId[t];
+        if (!def.IsCollection || def.Props.Count == 0 || !WrittenAsMap(CollectionInfo.Get(def.Type).Attribute))
+          continue;
+        Type element = ElementObjectTypeOf(def.Type, settings);
+        return element != null && element.IsAssignableFrom(first.Type) && !IsHeld(def.Type, selection, settings) ? def : null;
+      }
+      return null;
+    }
+
+    /// <summary>
+    /// A property of a class of the schema, or the elements of a collection of it, holds objects of the type (see <see cref="ObjectTypeOf"/>).
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = TrimReasons.ModelTypes)]
+    private bool IsHeld(Type type, MemberSelection selection, MsgPackOptions settings)
+    {
+      for (int t = 0; t < ByTypeId.Count; t++)
+      {
+        Type holder = ByTypeId[t].Type;
+        if (holder is null)
+          continue;
+        if (ValueConverter.IsCollection(holder) && ElementObjectTypeOf(holder, settings) == type)
+          return true;
+        MemberInfo[] members = FullPropertyInfo.GetMembers(holder, selection);
+        for (int m = 0; m < members.Length; m++)
+          if (ObjectTypeOf(WrittenTypeOf(members[m]), EnumerableAttributeOf(members[m]), settings, out bool _) == type)
+            return true;
+      }
+      return false;
+    }
+
+    /// <summary>
+    /// The root entry of a schema of version 2 (<see cref="RootEntry"/>).
+    /// </summary>
+    /// <param name="elements">The root is a collection of objects of the entry, null when not known</param>
+    private ComplexTypeDef DescribedRoot(out bool? elements)
+    {
+      elements = null;
+      if (RootEntry >= ByTypeId.Count)
+        return null;
+      ComplexTypeDef root = ByTypeId[RootEntry];
+      if (root.SchemaRaw != null)
+        elements = SchemaBytes.HoldsInCollection(root.SchemaRaw, RootTypeOffset, root.SchemaSettings);
+      return root;
+    }
+
+    /// <summary>
+    /// The entry of the objects the content of a writer's collection written as a map holds (<c>{ "@": elements, ...properties }</c>): the one schema version 2 describes, or the entry of the class of its elements.
+    /// Null when there is none (a collection written by its properties only, or not a collection).
+    /// </summary>
+    private ComplexTypeDef ContentOf(ComplexTypeDef def, MsgPackOptions settings)
+    {
+      if (def.ContentEntry >= 0)
+        return def.ContentEntry < ByTypeId.Count ? ByTypeId[def.ContentEntry] : null;
+      if (!def.IsCollection)
+        return null;
+      SerializeEnumerableAttribute attribute = CollectionInfo.Get(def.Type).Attribute;
+      if (attribute != null && !attribute.SerializeElements)
+        return null;
+      Type element = ElementObjectTypeOf(def.Type, settings);
+      return element != null && ByType.TryGetValue(element, out ComplexTypeDef content) ? content : null;
     }
 
     /// <summary>
     /// The entry of the objects the property <paramref name="name"/> of the writer's class of <paramref name="def"/> holds: by the declared type of the writer's property (its class was found),
     /// or by the type a schema of version 2 describes. Null when there is none.
     /// </summary>
-    private ComplexTypeDef ValueDef(ComplexTypeDef def, string name, bool ignoreCase, MemberSelection selection, MsgPackOptions settings)
+    /// <param name="elements">The property holds a collection of objects of the entry; null when not known</param>
+    private ComplexTypeDef ValueDef(ComplexTypeDef def, string name, bool ignoreCase, MemberSelection selection, MsgPackOptions settings, out bool? elements)
     {
+      elements = null;
       if (def.Type != null)
       {
         MemberInfo writtenProp = MemberNamed(def.Type, name, ignoreCase, selection);
-        Type writtenValue = writtenProp is null ? null : ObjectTypeOf(WrittenTypeOf(writtenProp), 0, settings);
+        if (writtenProp is null)
+          return null;
+        Type writtenValue = ObjectTypeOf(WrittenTypeOf(writtenProp), EnumerableAttributeOf(writtenProp), settings, out bool writesMany);
+        elements = writesMany;
         return writtenValue != null && ByType.TryGetValue(writtenValue, out ComplexTypeDef next) ? next : null;
       }
       if (def.ValueEntries is null)
@@ -436,7 +566,11 @@ namespace LsMsgPack.TypeResolving.Types
       if (position < 0)
         position = PositionOf(def, name, ignoreCase);
       int entry = position < 0 || position >= def.ValueEntries.Length ? -1 : def.ValueEntries[position];
-      return entry >= 0 && entry < ByTypeId.Count ? ByTypeId[entry] : null;
+      if (entry < 0 || entry >= ByTypeId.Count)
+        return null;
+      if (def.TypeOffsets != null && position < def.TypeOffsets.Length)
+        elements = SchemaBytes.HoldsInCollection(def.SchemaRaw, def.TypeOffsets[position], def.SchemaSettings);
+      return ByTypeId[entry];
     }
 
     /// <returns>The position of the name in the entry, or with <paramref name="ignoreCase"/> of the one name that equals it ignoring case, -1 when none</returns>
@@ -485,9 +619,6 @@ namespace LsMsgPack.TypeResolving.Types
     }
 
     /// <summary>
-    /// The class of the objects a value of this type holds: itself, the element type of a collection, the value type of a dictionary, the type of a nullable. Null for values that are not objects (numbers, strings...).
-    /// </summary>
-    /// <summary>
     /// The type a member's value is written as: the surrogate of its own converter ([MsgPackConverter] on the member), otherwise its type.
     /// </summary>
     private static Type WrittenTypeOf(MemberInfo member)
@@ -495,23 +626,63 @@ namespace LsMsgPack.TypeResolving.Types
       return FullPropertyInfo.AttributesOf(member).Converter?.SurrogateType ?? FullPropertyInfo.TypeOf(member);
     }
 
-    /// <param name="settings">Their converters: a value of a type with one is its surrogate</param>
-    private static Type ObjectTypeOf(Type type, int depth, MsgPackOptions settings)
+    /// <summary>
+    /// The member's own <see cref="SerializeEnumerableAttribute"/> (it decides for the member's value over the one of its type), null for none.
+    /// </summary>
+    private static SerializeEnumerableAttribute EnumerableAttributeOf(MemberInfo member)
     {
-      if (type is null || depth > 8)
-        return null;
-      type = Nullable.GetUnderlyingType(type) ?? type;
-      Converters.MsgPackConverter converter = settings?.ConverterFor(type);
-      if (converter != null)
-        return ObjectTypeOf(converter.SurrogateType, depth + 1, settings);
-      if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal) || type == typeof(object) || type.IsPointer || type.ContainsGenericParameters)
-        return null;
-      if (ValueConverter.IsCollection(type))
+      return FullPropertyInfo.AttributesOf(member).ByName.TryGetValue(nameof(SerializeEnumerableAttribute), out object attribute) ? attribute as SerializeEnumerableAttribute : null;
+    }
+
+    /// <summary>
+    /// The serializers write a collection as a map when its attribute asks for its properties or leaves its elements out (<c>{ "@": elements, ...properties }</c>, see SerializeCollection):
+    /// an object of its own entry, not an array of its elements.
+    /// </summary>
+    private static bool WrittenAsMap(SerializeEnumerableAttribute attribute)
+    {
+      return attribute != null && (attribute.SerializeProperties || !attribute.SerializeElements);
+    }
+
+    /// <summary>
+    /// The class of the objects a value of this type holds: itself, the element type of a collection, the value type of a dictionary, the type of a nullable. Null for values that are not objects (numbers, strings...).
+    /// A collection written as a map (<see cref="WrittenAsMap"/>) is an object itself.
+    /// </summary>
+    /// <param name="own">The attribute of the member the value is in (it decides for the value itself, not for its elements), null for none</param>
+    /// <param name="settings">Their converters: a value of a type with one is its surrogate</param>
+    /// <param name="elements">The objects are the elements of a collection (or the values of a dictionary), not the value itself</param>
+    private static Type ObjectTypeOf(Type type, SerializeEnumerableAttribute own, MsgPackOptions settings, out bool elements)
+    {
+      elements = false;
+      for (int depth = 0; depth <= 8 && type != null; depth++)
       {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        Converters.MsgPackConverter converter = settings?.ConverterFor(type);
+        if (converter != null)
+        {
+          type = converter.SurrogateType;
+          continue;
+        }
+        if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal) || type == typeof(object) || type.IsPointer || type.ContainsGenericParameters)
+          return null;
+        if (!ValueConverter.IsCollection(type))
+          return type;
         CollectionInfo collection = CollectionInfo.Get(type);
-        return ObjectTypeOf(collection.IsDictionary ? collection.ValueType : collection.ElementType, depth + 1, settings);
+        if (WrittenAsMap(own ?? collection.Attribute))
+          return type;
+        own = null;
+        elements = true;
+        type = collection.IsDictionary ? collection.ValueType : collection.ElementType;
       }
-      return type;
+      return null;
+    }
+
+    /// <summary>
+    /// The class of the objects the elements of a collection hold (see <see cref="ObjectTypeOf"/>): of a collection written as a map, its elements (its content).
+    /// </summary>
+    private static Type ElementObjectTypeOf(Type collection, MsgPackOptions settings)
+    {
+      CollectionInfo info = CollectionInfo.Get(collection);
+      return ObjectTypeOf(info.IsDictionary ? info.ValueType : info.ElementType, null, settings, out bool _);
     }
 
     /// <summary>
@@ -561,7 +732,7 @@ namespace LsMsgPack.TypeResolving.Types
           message.Append(ByTypeId[t].TypeName);
         }
         message.Append("), and none of them could be paired with ").Append(type.Name)
-          .Append(" (the root is the first class of the schema, the other classes follow from the properties both classes have: by the types of the writer's classes, or without them by the types schema version 2 describes). ");
+          .Append(" (the root is the first class of the schema, or the root schema version 2 names, the other classes follow from the properties both classes have: by the types of the writer's classes, or without them by the types schema version 2 describes). ");
       }
       else
       {
@@ -805,8 +976,8 @@ namespace LsMsgPack.TypeResolving.Types
     /// <param name="settings">Resolves the types</param>
     internal static IndexedSchemaTypeResolver FromBytes(byte[] raw, MsgPackOptions lengthSettings, MsgPackOptions settings)
     {
-      List<ComplexTypeDef> defs = SchemaBytes.Parse(raw, lengthSettings, out SchemaVersion _, out int rootEntry);
-      IndexedSchemaTypeResolver ret = new IndexedSchemaTypeResolver() { ByTypeId = defs, ByType = new Dictionary<Type, ComplexTypeDef>(defs.Count), RootEntry = rootEntry, _fromData = true };
+      List<ComplexTypeDef> defs = SchemaBytes.Parse(raw, lengthSettings, out SchemaVersion _, out int rootEntry, out int rootTypeOffset);
+      IndexedSchemaTypeResolver ret = new IndexedSchemaTypeResolver() { ByTypeId = defs, ByType = new Dictionary<Type, ComplexTypeDef>(defs.Count), RootEntry = rootEntry, RootTypeOffset = rootTypeOffset, _fromData = true };
       ret.ResolveDeserializedTypes(settings);
       return ret;
     }
@@ -823,6 +994,7 @@ namespace LsMsgPack.TypeResolving.Types
         _unresolved = _unresolved,
         _ambiguous = _ambiguous is null ? null : new Dictionary<Type, Type[]>(_ambiguous),
         RootEntry = RootEntry,
+        RootTypeOffset = RootTypeOffset,
         _fromData = _fromData
       };
 

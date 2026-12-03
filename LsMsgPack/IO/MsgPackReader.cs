@@ -838,6 +838,7 @@ namespace LsMsgPack.IO
         }
         else if (Ascii.IsValid(new ReadOnlySpan<byte>(Buf, Pos, length))) // ASCII text: the same chars in Latin-1, which widens the bytes without validating them again (UTF8Encoding.GetString takes 30-40% longer)
           return Encoding.Latin1.GetString(Buf, Pos, length);
+        return LsMsgPack.Meta.Utf8Text.DecodeUtf8(encoding, Buf, Pos, length); // not ASCII
       }
 #endif
       return encoding.GetString(Buf, Pos, length);

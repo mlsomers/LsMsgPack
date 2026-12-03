@@ -1,7 +1,10 @@
 ﻿using LsMsgPack;
+using LsMsgPack.TypeResolving.Attributes;
+using LsMsgPack.TypeResolving.Types;
 using LsMsgPackDebug;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -66,9 +69,73 @@ namespace LsMsgPackUnitTests
       public object Anything { get; set; }
     }
 
-    private static MsgPackSettings Writer(SchemaStore store)
+    public class CpLine
     {
-      return new MsgPackSettings() { SchemaStore = store, WriteSchemaReference = true, CompleteSchemas = true };
+      public string Text { get; set; }
+    }
+
+    /// <summary>
+    /// A collection written by its properties only (<c>{ Total, Items, Footer }</c>): <see cref="CpNote"/> is reached through a property alone.
+    /// </summary>
+    [SerializeEnumerable(SerializeElements = false, SerializeProperties = true)]
+    public class CpPage : IList<CpLine>
+    {
+      public int Total { get; set; }
+      public List<CpLine> Items { get; set; } = new List<CpLine>();
+      public CpNote Footer { get; set; }
+
+      public CpLine this[int index] { get { return Items[index]; } set { Items[index] = value; } }
+      public int Count { get { return Items.Count; } }
+      public bool IsReadOnly { get { return false; } }
+      public void Add(CpLine item) { Items.Add(item); }
+      public void Clear() { Items.Clear(); }
+      public bool Contains(CpLine item) { return Items.Contains(item); }
+      public void CopyTo(CpLine[] array, int arrayIndex) { Items.CopyTo(array, arrayIndex); }
+      public IEnumerator<CpLine> GetEnumerator() { return Items.GetEnumerator(); }
+      IEnumerator IEnumerable.GetEnumerator() { return GetEnumerator(); }
+      public int IndexOf(CpLine item) { return Items.IndexOf(item); }
+      public void Insert(int index, CpLine item) { Items.Insert(index, item); }
+      public bool Remove(CpLine item) { return Items.Remove(item); }
+      public void RemoveAt(int index) { Items.RemoveAt(index); }
+    }
+
+    public class CpCoverPage : CpPage
+    {
+      public CpTag Stamp { get; set; }
+    }
+
+    public class CpLineList : List<CpLine> { }
+
+    public class CpNumberedLines : CpLineList { }
+
+    /// <summary>
+    /// A list with a property, written with it where the property holding it asks for it (<see cref="CpBook.Notes"/>).
+    /// </summary>
+    public class CpNotes : List<CpTag>
+    {
+      public CpAnimal Author { get; set; }
+    }
+
+    public class CpBook
+    {
+      public string Title { get; set; }
+      public CpPage Page { get; set; }
+      [SerializeEnumerable(SerializeProperties = true)]
+      public CpNotes Notes { get; set; }
+      public CpLineList Extra { get; set; }
+    }
+
+    private static CpPage Page()
+    {
+      CpPage page = new CpPage() { Total = 2, Footer = new CpNote() { Text = "end" } };
+      page.Add(new CpLine() { Text = "a" });
+      page.Add(new CpLine() { Text = "b" });
+      return page;
+    }
+
+    private static MsgPackSettings Writer(SchemaStore store, SchemaVersion version = SchemaVersion.Names)
+    {
+      return new MsgPackSettings() { SchemaStore = store, WriteSchemaReference = true, CompleteSchemas = true, SchemaVersion = version };
     }
 
     private static SchemaId ReferencedId(byte[] payload)
@@ -80,6 +147,11 @@ namespace LsMsgPackUnitTests
     private static string[] EntryNames(SchemaStore store, SchemaId id)
     {
       return SchemaBytes.Parse(store.GetSchema(id), null, out SchemaVersion _).Select(d => d.TypeName).ToArray();
+    }
+
+    private static ComplexTypeDef Entry(SchemaStore store, SchemaId id, string name)
+    {
+      return SchemaBytes.Parse(store.GetSchema(id), null, out SchemaVersion _).Single(d => d.TypeName == name);
     }
 
     private static CpDrawing Drawing(ICpShape shape)
@@ -141,6 +213,61 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(2, read.Origin.Value.Y);
       Assert.IsInstanceOfType(read.Pet, typeof(CpDog));
       Assert.AreEqual("object", ((CpNote)Serializer.Deserialize<CpDrawing>(grown, reader).Anything).Text);
+    }
+
+    [TestMethod]
+    public void CollectionWrittenByItsPropertiesBeforeItsElements()
+    {
+      foreach (SchemaVersion version in new[] { SchemaVersion.Names, SchemaVersion.Described })
+      {
+        SchemaStore store = new SchemaStore();
+        MsgPackSettings settings = Writer(store);
+        settings.SchemaVersion = version;
+        byte[] payload = Serializer.Serialize(Page(), settings);
+
+        // The root first (as for an object), then the classes of its properties: also those only its properties reach
+        CollectionAssert.AreEqual(new[] { "CpPage", "CpLine", "CpNote", "CpCoverPage", "CpTag" }, EntryNames(store, ReferencedId(payload)), version.ToString());
+        Assert.AreEqual(1, store.Count, version + ": nothing grew");
+        Assert.AreEqual(ReferencedId(payload), new SchemaStore().PrepareWriter(typeof(CpPage), Writer(null, version)), version + ": known before anything is written");
+
+        CpPage read = Serializer.Deserialize<CpPage>(payload, new MsgPackSettings() { SchemaStore = store });
+        Assert.AreEqual(2, read.Total, version.ToString());
+        CollectionAssert.AreEqual(new[] { "a", "b" }, read.Items.Select(l => l.Text).ToArray(), version.ToString());
+        Assert.AreEqual("end", read.Footer.Text, version.ToString());
+      }
+    }
+
+    [TestMethod]
+    public void CollectionsWrittenByTheirPropertiesBelowAnObject()
+    {
+      foreach (SchemaVersion version in new[] { SchemaVersion.Names, SchemaVersion.Described })
+      {
+        SchemaStore store = new SchemaStore();
+        MsgPackSettings settings = Writer(store);
+        settings.SchemaVersion = version;
+        CpNotes notes = new CpNotes() { Author = new CpPuppy() { Name = "Rex" } };
+        notes.Add(new CpTag() { Text = "t" });
+        CpCoverPage cover = new CpCoverPage() { Total = 1, Footer = new CpNote() { Text = "end" }, Stamp = new CpTag() { Text = "s" } };
+        cover.Add(new CpLine() { Text = "a" });
+        CpNumberedLines extra = new CpNumberedLines();
+        extra.Add(new CpLine() { Text = "x" });
+        CpBook book = new CpBook() { Title = "b", Page = cover, Notes = notes, Extra = extra };
+        byte[] payload = Serializer.Serialize(book, settings);
+
+        // CpNotes by the attribute of CpBook.Notes: its entry, then its elements and the classes of its property; the collections deriving from the declared ones, for their type ids
+        CollectionAssert.AreEqual(new[] { "CpBook", "CpPage", "CpLine", "CpNote", "CpCoverPage", "CpTag", "CpNotes", "CpDog", "CpPuppy", "CpNumberedLines" }, EntryNames(store, ReferencedId(payload)), version.ToString());
+        Assert.AreEqual(1, store.Count, version + ": nothing grew");
+        Assert.AreEqual(0, Entry(store, ReferencedId(payload), "CpNumberedLines").Props.Count, version + ": written by its elements, the entry only names it");
+        CollectionAssert.AreEquivalent(new[] { "Total", "Items", "Footer", "Stamp" }, Entry(store, ReferencedId(payload), "CpCoverPage").Props.Where(n => n != "Count" && n != "IsReadOnly").ToArray(), version.ToString());
+
+        CpBook read = Serializer.Deserialize<CpBook>(payload, new MsgPackSettings() { SchemaStore = store });
+        Assert.AreEqual("end", read.Page.Footer.Text, version.ToString());
+        Assert.AreEqual("a", read.Page.Items[0].Text, version.ToString());
+        Assert.AreEqual("s", ((CpCoverPage)read.Page).Stamp.Text, version.ToString());
+        Assert.AreEqual("x", ((CpNumberedLines)read.Extra)[0].Text, version.ToString());
+        Assert.AreEqual("t", read.Notes[0].Text, version.ToString());
+        Assert.IsInstanceOfType(read.Notes.Author, typeof(CpPuppy), version.ToString());
+      }
     }
 
     [TestMethod]

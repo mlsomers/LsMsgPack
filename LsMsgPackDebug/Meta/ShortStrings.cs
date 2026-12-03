@@ -49,7 +49,7 @@ namespace LsMsgPackDebug
       if (count == 0)
         return string.Empty;
       if (count > MaxSharedBytes)
-        return encoding.GetString(buffer, 0, count);
+        return LsMsgPack.Meta.Utf8Text.Decode(encoding, buffer, 0, count);
 
       if (!ReferenceEquals(encoding, _encoding) || _texts is null)
       {
@@ -73,7 +73,7 @@ namespace LsMsgPackDebug
           return _texts[slot];
       }
 
-      string text = encoding.GetString(buffer, 0, count);
+      string text = LsMsgPack.Meta.Utf8Text.Decode(encoding, buffer, 0, count);
       byte[] copy = new byte[count];
       System.Buffer.BlockCopy(buffer, 0, copy, 0, count);
       _bytes[slot] = copy;

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Opening data is faster and takes less memory: invoices and small dictionaries 1.4-1.8x as fast, a 34 MB file in 3.6 instead of 5.6 seconds with at most 2.0 instead of 3.2 GB. Text that is not all ASCII is decoded in one pass.
+- The tree, the properties and the hex colors show the type byte of the data, not the shortest type for the value: an array 16 of two items is no longer shown as a fixarray, its length bytes are colored, and an empty array or map with a length header gets the warning about its wasted bytes.
+- Data that ends early says what it claims: "the array claims 1000 items, the data ends after 3", "the value claims 16 bytes, the data has 10 left".
+- MCP server: `msgpack_read_as_class` names the error where the data broke instead of "the data has an error", and reads collections written by their properties (`[SerializeEnumerable]` with `SerializeProperties`) into another class.
+
 ## 2026.11.24
 
 - The toolbar has a **File** menu (Open from clipboard, Open from file, Save, Copy hex, Copy base64) and a **View** menu (Ignore errors, LsMsgPack extensions, Objects, Display limit, Endian) instead of a button or list for each.

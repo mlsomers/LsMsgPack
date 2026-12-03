@@ -529,11 +529,11 @@ Measured on the invoices of `BenchmarkInvoices` (100 invoices, LsMsgPack with th
 
 ### Complete schemas
 
-By default (`CompleteSchemas`, with `NegotiateSchemas`) the schema of a response type is made at once with every class its values can hold, in a fixed order: the classes of its properties, the elements of collections and values of dictionaries, and the classes deriving from them (or implementing an interface) in the assemblies the type reaches. So its id depends only on the classes and the options, not on what the first response happened to contain:
+By default (`CompleteSchemas`, with `NegotiateSchemas`) the schema of a response type is made at once with every class its values can hold, in a fixed order: the classes of its properties, the elements of collections and values of dictionaries, the properties of collections written by their properties (`[SerializeEnumerable(SerializeProperties = true)]`), and the classes deriving from them (or implementing an interface) in the assemblies the type reaches, collections included. So its id depends only on the classes and the options, not on what the first response happened to contain:
 
 - Every instance of the server (a web farm, after a restart) writes the same schemas, so a client keeps using the ones it holds.
 - A client can hold them before its first request: [lsmsgpack-ts](TypeScriptModels.md) writes them for the TypeScript client, made by the same code (`LsMsgPackHttpSerializer.PrepareSchema(declaredType, describedSchema)`, which also tells the id of a type's schema).
-- A value with a class the schema does not have still makes it grow: a value in a property declared as `object`, a class of an assembly the type does not reach, a collection with a type id (`IEnumerable<Address>` holding a `List<Address>`).
+- A value with a class the schema does not have still makes it grow: a value in a property declared as `object`, a class of an assembly the type does not reach, a collection with a type id where a framework type is declared (`IEnumerable<Address>` holding a `List<Address>`).
 - `CompleteSchemas = false`: a schema gets the classes of the values written so far, smaller when most derived classes are never sent.
 
 It is `MsgPackOptions.CompleteSchemas` of the `application/x-lsmsgpack` serializers, which both serializers support with `WriteSchemaReference`.

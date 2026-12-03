@@ -140,6 +140,47 @@ namespace LsMsgPackUnitTests
     }
 
     /// <summary>
+    /// A collection written by its properties as the writer's <see cref="OtherClassesWriter.AddressPageDto"/>, of another class (entity collections: an IList over Items).
+    /// </summary>
+    [SerializeEnumerable(SerializeElements = false, SerializeProperties = true)]
+    public abstract class ItemsEntity<T> : IList<T>
+    {
+      public int Total { get; set; }
+      public List<T> Items { get; set; } = new List<T>();
+
+      public T this[int index] { get { return Items[index]; } set { Items[index] = value; } }
+      public int Count { get { return Items.Count; } }
+      public bool IsReadOnly { get { return false; } }
+      public void Add(T item) { Items.Add(item); }
+      public void Clear() { Items.Clear(); }
+      public bool Contains(T item) { return Items.Contains(item); }
+      public void CopyTo(T[] array, int arrayIndex) { Items.CopyTo(array, arrayIndex); }
+      public IEnumerator<T> GetEnumerator() { return Items.GetEnumerator(); }
+      IEnumerator IEnumerable.GetEnumerator() { return GetEnumerator(); }
+      public int IndexOf(T item) { return Items.IndexOf(item); }
+      public void Insert(int index, T item) { Items.Insert(index, item); }
+      public bool Remove(T item) { return Items.Remove(item); }
+      public void RemoveAt(int index) { Items.RemoveAt(index); }
+    }
+
+    public class AddressListEntity : ItemsEntity<AddressEntity> { }
+
+    public class AddressListBookEntity
+    {
+      public string Owner { get; set; }
+      public AddressListEntity Page { get; set; }
+    }
+
+    /// <summary>
+    /// A collection written with its elements and its properties, as the writer's <see cref="OtherClassesWriter.TaggedLinesDto"/>.
+    /// </summary>
+    [SerializeEnumerable(SerializeProperties = true)]
+    public class TaggedLinesEntity : List<LineEntity>
+    {
+      public string Tag { get; set; }
+    }
+
+    /// <summary>
     /// One class for two classes of the writer: which entry its values belong to is not known.
     /// </summary>
     public class TwoKindsEntity
@@ -185,14 +226,15 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual("5678 CD", read.Others["work"].Zip);
     }
 
-    /// <param name="schema">inline, store (inline, sessions shared by the calls) or reference</param>
+    /// <param name="schema">inline, store (inline, sessions shared by the calls), reference or complete (a reference to a complete schema, as the HTTP serializer writes)</param>
     private static MsgPackSettings Settings(ObjectLayout layout, string schema)
     {
       MsgPackSettings settings = new MsgPackSettings() { ObjectLayout = layout };
       if (schema != "inline")
         settings.SchemaStore = new SchemaStore();
-      if (schema == "reference")
+      if (schema == "reference" || schema == "complete")
         settings.WriteSchemaReference = true;
+      settings.CompleteSchemas = schema == "complete";
       return settings;
     }
 
@@ -329,6 +371,124 @@ namespace LsMsgPackUnitTests
       List<OtherClassesReader.LineEntity> read = Serializer.Deserialize<List<OtherClassesReader.LineEntity>>(Serializer.Serialize(written, settings[0]), settings[1]);
       Assert.AreEqual("Apples", read.Single().Product);
       Assert.AreEqual(3, read.Single().Quantity);
+    }
+
+    private static void AssertAddressList(OtherClassesReader.AddressListEntity read)
+    {
+      Assert.AreEqual(7, read.Total);
+      Assert.AreEqual(2, read.Count);
+      Assert.AreEqual("Main street", read[0].Street);
+      Assert.AreEqual("1234 AB", read[0].Zip);
+      Assert.AreEqual("Side street", read[1].Street);
+    }
+
+    /// <summary>
+    /// A collection written by its properties read into another class, the reader also having the writer's classes (a shared assembly): an object of the collection's entry, as the root and as a property;
+    /// the elements follow from Items. A complete schema has the collection's entry after the classes of its elements.
+    /// </summary>
+    [TestMethod]
+    [DataRow(ObjectLayout.Map, "inline")]
+    [DataRow(ObjectLayout.Array, "inline")]
+    [DataRow(ObjectLayout.Map, "store")]
+    [DataRow(ObjectLayout.Array, "reference")]
+    [DataRow(ObjectLayout.Map, "complete")]
+    [DataRow(ObjectLayout.Array, "complete")]
+    public void CollectionWrittenByItsPropertiesReadAsAnotherClass(ObjectLayout layout, string schema)
+    {
+      foreach (SchemaVersion version in new[] { SchemaVersion.Names, SchemaVersion.Described })
+      {
+        MsgPackSettings settings = Settings(layout, schema);
+        settings.SchemaVersion = version;
+        for (int call = 0; call < 2; call++)
+        {
+          byte[] page = Serializer.Serialize(AddressPage(), settings);
+          AssertAddressList(Serializer.Deserialize<OtherClassesReader.AddressListEntity>(page, settings));
+          AssertAddressPage(Serializer.Deserialize<OtherClassesReader.PageEntity<OtherClassesReader.AddressEntity>>(page, settings));
+        }
+
+        byte[] book = Serializer.Serialize(new OtherClassesWriter.AddressBookDto() { Owner = "Ann", Page = AddressPage() }, settings);
+        OtherClassesReader.AddressListBookEntity read = Serializer.Deserialize<OtherClassesReader.AddressListBookEntity>(book, settings);
+        Assert.AreEqual("Ann", read.Owner);
+        AssertAddressList(read.Page);
+        OtherClassesReader.AddressBookEntity asClass = Serializer.Deserialize<OtherClassesReader.AddressBookEntity>(book, settings);
+        Assert.AreEqual("Ann", asClass.Owner);
+        AssertAddressPage(asClass.Page);
+      }
+    }
+
+    /// <summary>
+    /// The same without the writer's classes: schema version 2 says the root is an object of the collection's entry; version 1 only pairs the root's elements with the first entry.
+    /// </summary>
+    [TestMethod]
+    [DataRow(ObjectLayout.Map, "inline")]
+    [DataRow(ObjectLayout.Array, "inline")]
+    [DataRow(ObjectLayout.Map, "complete")]
+    [DataRow(ObjectLayout.Array, "complete")]
+    public void CollectionWrittenByItsPropertiesReadAsAnotherSuchCollectionTheReaderDoesNotHave(ObjectLayout layout, string schema)
+    {
+      MsgPackSettings[] settings = WithoutWriterClasses(layout, schema, SchemaVersion.Described);
+      for (int call = 0; call < 2; call++)
+        AssertAddressList(Serializer.Deserialize<OtherClassesReader.AddressListEntity>(Serializer.Serialize(AddressPage(), settings[0]), settings[1]));
+      OtherClassesReader.AddressListBookEntity read = Serializer.Deserialize<OtherClassesReader.AddressListBookEntity>(
+        Serializer.Serialize(new OtherClassesWriter.AddressBookDto() { Owner = "Ann", Page = AddressPage() }, settings[0]), settings[1]);
+      Assert.AreEqual("Ann", read.Owner);
+      AssertAddressList(read.Page);
+
+      settings = WithoutWriterClasses(layout, schema, SchemaVersion.Names);
+      List<OtherClassesWriter.AddressDto> list = AddressPage().Items;
+      OtherClassesReader.AddressListEntity elements = Serializer.Deserialize<OtherClassesReader.AddressListEntity>(Serializer.Serialize(list, settings[0]), settings[1]);
+      Assert.AreEqual("Main street", elements[0].Street);
+      Assert.AreEqual("Side street", elements[1].Street);
+    }
+
+    /// <summary>
+    /// A list read into a collection written by its properties: the data has the elements (an array), which the reader's collection takes, so its elements' class is paired with the writer's elements.
+    /// </summary>
+    [TestMethod]
+    [DataRow(ObjectLayout.Map, "inline")]
+    [DataRow(ObjectLayout.Array, "inline")]
+    [DataRow(ObjectLayout.Map, "complete")]
+    [DataRow(ObjectLayout.Array, "complete")]
+    public void ListReadAsCollectionWrittenByItsProperties(ObjectLayout layout, string schema)
+    {
+      foreach (SchemaVersion version in new[] { SchemaVersion.Names, SchemaVersion.Described })
+      {
+        MsgPackSettings settings = Settings(layout, schema);
+        settings.SchemaVersion = version;
+        OtherClassesReader.AddressListEntity read = Serializer.Deserialize<OtherClassesReader.AddressListEntity>(Serializer.Serialize(AddressPage().Items, settings), settings);
+        Assert.AreEqual(2, read.Count);
+        Assert.AreEqual("Main street", read[0].Street);
+        Assert.AreEqual("1234 AB", read[0].Zip);
+        Assert.AreEqual("Side street", read[1].Street);
+      }
+    }
+
+    /// <summary>
+    /// A collection written with its elements and its properties read into another such collection: its own entry for the properties, the entry of the content for the elements; with and without the writer's classes.
+    /// </summary>
+    [TestMethod]
+    [DataRow(ObjectLayout.Map, "inline")]
+    [DataRow(ObjectLayout.Array, "inline")]
+    [DataRow(ObjectLayout.Map, "complete")]
+    [DataRow(ObjectLayout.Array, "complete")]
+    public void CollectionWithPropertiesReadAsAnotherSuchCollection(ObjectLayout layout, string schema)
+    {
+      OtherClassesWriter.TaggedLinesDto written = new OtherClassesWriter.TaggedLinesDto() { Tag = "x" };
+      written.Add(new OtherClassesWriter.LineDto() { Product = "Apples", Quantity = 3 });
+      List<MsgPackSettings[]> cases = new List<MsgPackSettings[]>() { WithoutWriterClasses(layout, schema, SchemaVersion.Described) };
+      foreach (SchemaVersion version in new[] { SchemaVersion.Names, SchemaVersion.Described })
+      {
+        MsgPackSettings settings = Settings(layout, schema);
+        settings.SchemaVersion = version;
+        cases.Add(new[] { settings, settings });
+      }
+      for (int t = 0; t < cases.Count; t++)
+      {
+        OtherClassesReader.TaggedLinesEntity read = Serializer.Deserialize<OtherClassesReader.TaggedLinesEntity>(Serializer.Serialize(written, cases[t][0]), cases[t][1]);
+        Assert.AreEqual("x", read.Tag, "case " + t);
+        Assert.AreEqual("Apples", read.Single().Product, "case " + t);
+        Assert.AreEqual(3, read.Single().Quantity, "case " + t);
+      }
     }
 
     /// <summary>
