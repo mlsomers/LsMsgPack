@@ -41,12 +41,20 @@ namespace ObjectDebugger
     /// For a nil whose declared type (version 2 of the schema) is a value type, or whose property has <c>[DefaultValue]</c>: the value that was left out, as a reader gets it
     /// (e.g. "0", "false", "NL"). Null otherwise (a nil that is null).
     /// </summary>
-    public string DefaultText { get; set; }
+    public string DefaultText
+    {
+      get { return _rare?.DefaultText; }
+      set { if (value != null || _rare != null) Rare.DefaultText = value; }
+    }
 
     /// <summary>
     /// The item holding the type id (the value of the key ""), null when the value has none (or the item tree was not kept).
     /// </summary>
-    public MsgPackItem TypeIdItemRef { get; set; }
+    public MsgPackItem TypeIdItemRef
+    {
+      get { return _rare?.TypeIdItemRef; }
+      set { if (value != null || _rare != null) Rare.TypeIdItemRef = value; }
+    }
 
     /// <summary>
     /// What the data holds here (for a leaf).
@@ -73,17 +81,48 @@ namespace ObjectDebugger
     /// <summary>
     /// What went wrong reading or interpreting this value (null when nothing did).
     /// </summary>
-    public string Error { get; set; }
+    public string Error
+    {
+      get { return _rare?.Error; }
+      set { if (value != null || _rare != null) Rare.Error = value; }
+    }
 
     /// <summary>
     /// A <see cref="ValueKind.Reference"/> (ReferenceHandling.Preserve): the object or value it points to (the explorers link to it), null when the path leads to no value before it.
     /// </summary>
-    public PrimitiveObject ReferenceTarget { get; set; }
+    public PrimitiveObject ReferenceTarget
+    {
+      get { return _rare?.ReferenceTarget; }
+      set { if (value != null || _rare != null) Rare.ReferenceTarget = value; }
+    }
 
     /// <summary>
     /// A place for the user interface to refer to its own element (e.g. the tree node).
     /// </summary>
-    public object Tag { get; set; }
+    public object Tag
+    {
+      get { return _rare?.Tag; }
+      set { if (value != null || _rare != null) Rare.Tag = value; }
+    }
+
+    /// <summary>
+    /// The properties only some values have: there is a member per value of the data, these fields in the member itself would make it a third larger.
+    /// </summary>
+    private sealed class RareProperties
+    {
+      public string DefaultText;
+      public MsgPackItem TypeIdItemRef;
+      public string Error;
+      public PrimitiveObject ReferenceTarget;
+      public object Tag;
+    }
+
+    private RareProperties _rare;
+
+    private RareProperties Rare
+    {
+      get { return _rare ?? (_rare = new RareProperties()); }
+    }
 
     /// <summary>
     /// Names from the root, like a C# expression (e.g. "Lines[2].Product"), empty for the root.

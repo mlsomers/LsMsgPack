@@ -120,6 +120,7 @@ namespace ObjectDebugger
     /// <summary>
     /// Adds the value to the parent's members before filling it, so what was reconstructed stays when it fails half way.
     /// </summary>
+    /// <param name="slot">The place of the value in the object model (<see cref="ComplexObject.Slot"/>): only used when it is a container, callers may pass null for other values</param>
     /// <param name="declared">The declared type of the value (version 2 of the schema), null when unknown</param>
     private PrimitiveObject BuildMember(Node node, string name, ComplexObject parent, string slot, Node key, DeclaredType declared = null)
     {
@@ -141,7 +142,8 @@ namespace ObjectDebugger
       if (declared != null && node.Kind == ValueKind.Nil)
         member.DefaultText = declared.DefaultText(_types);
       parent.Members.Add(member);
-      _built[node] = member;
+      if (node.IsTarget)
+        _built[node] = member;
       Node referenced = node.Kind == ValueKind.Map && IsWrappedValue(node) ? node.Entries[1].Value : node;
       if (referenced.Kind == ValueKind.Reference)
         _references.Add(new KeyValuePair<PrimitiveObject, Node>(member, referenced));
@@ -402,7 +404,8 @@ namespace ObjectDebugger
       for (int t = 0; t < values.Elements.Length; t++)
       {
         string name = t < type.Properties.Count ? PropertyName(type, t) : Index(t);
-        PrimitiveObject member = BuildMember(values.Elements[t], name, target, MemberSlot(target, name), null, type.PropertyType(t));
+        Node value = values.Elements[t];
+        PrimitiveObject member = BuildMember(value, name, target, value.IsContainer ? MemberSlot(target, name) : null, null, type.PropertyType(t));
         SetDefault(member, type, t);
       }
     }
@@ -485,7 +488,7 @@ namespace ObjectDebugger
         }
         else
           name = KeyText(entry.Key);
-        BuildMember(entry.Value, name, target, MemberSlot(target, name), entry.Key, declared);
+        BuildMember(entry.Value, name, target, entry.Value.IsContainer ? MemberSlot(target, name) : null, entry.Key, declared);
       }
     }
 
@@ -922,8 +925,15 @@ namespace ObjectDebugger
 
     private static string Index(int index)
     {
+      if (index < IndexNames.Length)
+        return IndexNames[index] ?? (IndexNames[index] = string.Concat("[", index.ToString(CultureInfo.InvariantCulture), "]")); // a race makes an equal string
       return string.Concat("[", index.ToString(CultureInfo.InvariantCulture), "]");
     }
+
+    /// <summary>
+    /// The names of the first elements, shared: every collection has them (made per element they would be a tenth of what a reconstruction allocates).
+    /// </summary>
+    private static readonly string[] IndexNames = new string[4096];
 
     private static string KeyText(Node key)
     {

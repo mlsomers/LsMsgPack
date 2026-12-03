@@ -414,9 +414,11 @@ namespace LsMsgPackInspector
     {
       if (text is null)
         return string.Empty;
-      int pos = text.IndexOfAny(new char[] { '\r', '\n' });
+      int pos = text.IndexOfAny(LineEnds);
       return pos >= 0 ? text.Substring(0, pos) : text;
     }
+
+    private static readonly char[] LineEnds = { '\r', '\n' };
 
     internal static string GetKind(MsgPackItem item)
     {
@@ -472,9 +474,11 @@ namespace LsMsgPackInspector
     /// </summary>
     private static List<PropModel> GetProperties(MsgPackItem item)
     {
-      List<PropModel> props = new List<PropModel>();
-      foreach (PropertyDescriptor descriptor in TypeDescriptor.GetProperties(item, new Attribute[] { BrowsableAttribute.Yes }))
+      PropertyDescriptor[] descriptors = BrowsableProperties(item);
+      List<PropModel> props = new List<PropModel>(descriptors.Length + 1); // one more: the offset in a decompressed body
+      for (int t = 0; t < descriptors.Length; t++)
       {
+        PropertyDescriptor descriptor = descriptors[t];
         string text;
         try
         {
@@ -488,6 +492,27 @@ namespace LsMsgPackInspector
       }
       return props;
     }
+
+    /// <summary>
+    /// The browsable properties of the item's type, looked up once per type: TypeDescriptor's lookup per item would be a third of a load without a display limit.
+    /// The items have no custom type descriptors or providers, so the properties are the same for every item of a type.
+    /// </summary>
+    private static PropertyDescriptor[] BrowsableProperties(MsgPackItem item)
+    {
+      Type type = item.GetType();
+      PropertyDescriptor[] descriptors;
+      lock (_browsable)
+        if (_browsable.TryGetValue(type, out descriptors))
+          return descriptors;
+      PropertyDescriptorCollection collection = TypeDescriptor.GetProperties(item, new Attribute[] { BrowsableAttribute.Yes });
+      descriptors = new PropertyDescriptor[collection.Count];
+      collection.CopyTo(descriptors, 0);
+      lock (_browsable)
+        _browsable[type] = descriptors;
+      return descriptors;
+    }
+
+    private static readonly Dictionary<Type, PropertyDescriptor[]> _browsable = new Dictionary<Type, PropertyDescriptor[]>();
 
     private static string FormatProperty(PropertyDescriptor descriptor, object value)
     {

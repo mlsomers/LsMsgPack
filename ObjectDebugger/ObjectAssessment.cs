@@ -62,7 +62,7 @@ namespace ObjectDebugger
         return assessment;
       }
 
-      assessment.Visit(Node.FromItem(item));
+      assessment.Visit(item);
       return assessment;
     }
 
@@ -85,6 +85,62 @@ namespace ObjectDebugger
       Reason = reason;
     }
 
+    /// <summary>
+    /// Walks the kept items (PreservePackages, as the explorers read) as <see cref="Node.FromItem"/> would make them, without making the nodes:
+    /// they would be most of the time and memory of an assessment. Containers without their items are visited as nodes.
+    /// </summary>
+    private void Visit(MsgPackItem item)
+    {
+      if (Confidence == ObjectConfidence.Certain || item is null)
+        return;
+
+      if (item is MpError error)
+      {
+        Visit(error.PartialItem); // what could be read up to the error
+        return;
+      }
+
+      if (item is IMpCompressed compressed)
+      {
+        Visit(compressed.Body);
+        return;
+      }
+
+      if (item is MpArray array)
+      {
+        MsgPackItem[] packed = array.PackedValues;
+        if (packed is null || packed.Length != array.Count || packed.Length > 0 && packed[0] is null)
+        {
+          Visit(Node.FromItem(item)); // not kept: the values
+          return;
+        }
+        for (int t = 0; t < packed.Length; t++)
+          Visit(packed[t]); // null: a slot an error cut off, nil
+        return;
+      }
+
+      if (item is MpMap map)
+      {
+        KeyValuePair<MsgPackItem, MsgPackItem>[] packed = map.PackedValues;
+        if (packed is null || packed.Length != map.Count || packed.Length > 0 && packed[0].Key is null)
+        {
+          Visit(Node.FromItem(item));
+          return;
+        }
+        AssessMap(new ItemEntries(packed));
+        for (int t = 0; t < packed.Length; t++)
+        {
+          Visit(packed[t].Key);
+          Visit(packed[t].Value);
+        }
+        return;
+      }
+
+      if (item is MpRoot root)
+        for (int t = 0; t < root.Count; t++)
+          Visit(root[t]);
+    }
+
     private void Visit(Node node)
     {
       if (Confidence == ObjectConfidence.Certain)
@@ -100,7 +156,7 @@ namespace ObjectDebugger
       if (node.Kind != ValueKind.Map)
         return;
 
-      AssessMap(node);
+      AssessMap(new NodeEntries(node.Entries));
       for (int t = 0; t < node.Entries.Length; t++)
       {
         Visit(node.Entries[t].Key);
@@ -108,28 +164,90 @@ namespace ObjectDebugger
       }
     }
 
-    private void AssessMap(Node map)
+    /// <summary>
+    /// The entries of a map, as nodes or as items (generic over a struct: no allocation, no virtual calls).
+    /// </summary>
+    private interface IEntries
     {
-      KeyValuePair<Node, Node>[] entries = map.Entries;
-      if (entries.Length == 0)
+      int Count { get; }
+
+      /// <summary>
+      /// The key when it is a string, null otherwise.
+      /// </summary>
+      string KeyText(int index);
+
+      ValueKind ValueKind(int index);
+    }
+
+    private struct NodeEntries : IEntries
+    {
+      private readonly KeyValuePair<Node, Node>[] _entries;
+
+      public NodeEntries(KeyValuePair<Node, Node>[] entries)
+      {
+        _entries = entries;
+      }
+
+      public int Count { get { return _entries.Length; } }
+
+      public string KeyText(int index)
+      {
+        Node key = _entries[index].Key;
+        return key.Kind == ObjectDebugger.ValueKind.String ? (string)key.Value : null;
+      }
+
+      public ValueKind ValueKind(int index)
+      {
+        return _entries[index].Value.Kind;
+      }
+    }
+
+    private struct ItemEntries : IEntries
+    {
+      private readonly KeyValuePair<MsgPackItem, MsgPackItem>[] _entries;
+
+      public ItemEntries(KeyValuePair<MsgPackItem, MsgPackItem>[] entries)
+      {
+        _entries = entries;
+      }
+
+      public int Count { get { return _entries.Length; } }
+
+      public string KeyText(int index)
+      {
+        MsgPackItem key = _entries[index].Key;
+        return Node.KindOfItem(key) == ObjectDebugger.ValueKind.String ? (string)Node.ValueOfItem(key) : null;
+      }
+
+      public ValueKind ValueKind(int index)
+      {
+        return Node.KindOfItem(_entries[index].Value);
+      }
+    }
+
+    private void AssessMap<T>(T entries) where T : struct, IEntries
+    {
+      if (entries.Count == 0)
         return;
 
       // The serializer writes the type id first, under the key ""
-      Node first = entries[0].Key;
-      ValueKind typeIdKind = entries[0].Value.Kind;
-      if (first.IsString(string.Empty) && (typeIdKind == ValueKind.Int || typeIdKind == ValueKind.String))
+      string first = entries.KeyText(0);
+      ValueKind typeIdKind = entries.ValueKind(0);
+      if (first != null && first.Length == 0 && (typeIdKind == ValueKind.Int || typeIdKind == ValueKind.String))
       {
         Raise(ObjectConfidence.Certain, "The data has type ids (the map key \"\").");
         return;
       }
+      if (Confidence >= ObjectConfidence.High)
+        return; // only type ids can raise it further: no key sets for the rest of the data (most of the time on large data)
 
-      string[] keys = new string[entries.Length];
+      string[] keys = new string[entries.Count];
       bool names = true;
-      for (int t = 0; t < entries.Length; t++)
+      for (int t = 0; t < keys.Length; t++)
       {
-        if (entries[t].Key.Kind != ValueKind.String)
+        keys[t] = entries.KeyText(t);
+        if (keys[t] is null)
           return;
-        keys[t] = (string)entries[t].Key.Value;
         names &= IsName(keys[t]);
       }
       Raise(ObjectConfidence.Low, "The data has maps with text keys.");
@@ -172,14 +290,14 @@ namespace ObjectDebugger
       return !Guid.TryParseExact(key, "D", out guid) && !Guid.TryParseExact(key, "N", out guid);
     }
 
-    private static bool HasMixedValues(KeyValuePair<Node, Node>[] entries)
+    private static bool HasMixedValues<T>(T entries) where T : struct, IEntries
     {
-      if (entries.Length < 2)
+      if (entries.Count < 2)
         return false;
       ValueKind? seen = null;
-      for (int t = entries.Length - 1; t >= 0; t--)
+      for (int t = entries.Count - 1; t >= 0; t--)
       {
-        ValueKind kind = entries[t].Value.Kind;
+        ValueKind kind = entries.ValueKind(t);
         if (kind == ValueKind.Nil || kind == ValueKind.Error)
           continue;
         // A dictionary of numbers may hold integers and floats
