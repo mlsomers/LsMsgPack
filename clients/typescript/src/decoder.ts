@@ -1171,25 +1171,29 @@ export class Decoder {
    * One value at `start` in bytes[0, end) (internal: the stream reader): with the plans of the schema as the declared type says (undefined: the root of the schema,
    * dynamic without one; values with a type id become their entry's objects), or plain (schema null). Returns where it ends.
    * @param prefix the path of the value in the root value of a stream head's body (the paths of its references start with it)
+   * @param preserving read with 'preserve' at once where the options have 'default' (the stream reader: the values of a body read before had references)
+   * @returns preserved: the value was read with 'preserve' where the options have 'default' (it had references, or `preserving`)
    * @internal
    */
-  readValue(bytes: Uint8Array, start: number, end: number, schema: Schema | null, type?: TypeExpr, prefix?: number[]): { value: unknown; end: number } {
+  readValue(bytes: Uint8Array, start: number, end: number, schema: Schema | null, type?: TypeExpr, prefix?: number[], preserving = false): { value: unknown; end: number; preserved?: boolean } {
     const data = end >= bytes.length ? bytes : bytes.subarray(0, end);
-    const plans = schema === null ? null : this.plansOf(schema);
-    const reader = new SchemaReader(data, this.readerOptions, plans, start, this.options.references, start, prefix);
-    reader.typeNames = !this.indexedSchema;
-    try {
-      const value = plans === null ? reader.value() : type === undefined ? reader.readRoot() : plans.readOf(type)(reader);
-      return { value, end: reader.pos };
-    } catch (e) {
-      if (e !== ReadAgainPreserving) throw e;
+    if (!preserving || this.options.references !== 'default') {
+      const plans = schema === null ? null : this.plansOf(schema);
+      const reader = new SchemaReader(data, this.readerOptions, plans, start, this.options.references, start, prefix);
+      reader.typeNames = !this.indexedSchema;
+      try {
+        const value = plans === null ? reader.value() : type === undefined ? reader.readRoot() : plans.readOf(type)(reader);
+        return { value, end: reader.pos };
+      } catch (e) {
+        if (e !== ReadAgainPreserving) throw e;
+      }
     }
-    // the value has references: read it again with 'preserve' (the objects of the first read are dropped)
+    // the value has references (or `preserving`): read it (again) with 'preserve' (the objects of a first read are dropped)
     const again = schema === null ? null : this.preservingPlansOf(schema);
-    const preserving = new SchemaReader(data, this.readerOptions, again, start, 'preserve', start, prefix);
-    preserving.typeNames = !this.indexedSchema;
-    const value = again === null ? preserving.value() : type === undefined ? preserving.readRoot() : again.readOf(type)(preserving);
-    return { value, end: preserving.pos };
+    const reader = new SchemaReader(data, this.readerOptions, again, start, 'preserve', start, prefix);
+    reader.typeNames = !this.indexedSchema;
+    const value = again === null ? reader.value() : type === undefined ? reader.readRoot() : again.readOf(type)(reader);
+    return { value, end: reader.pos, preserved: true };
   }
 
   /** The data starts with the indexed schema (internal: the stream reader). @internal */

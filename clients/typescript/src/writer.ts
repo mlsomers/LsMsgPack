@@ -41,9 +41,10 @@ export function encode(value: unknown, options: EncodeOptions = {}): Uint8Array 
 
 /** The encoder (internal: also used by the stream writer and the index, not exported by index.ts). */
 export class Writer {
-  private buf = new Uint8Array(256);
-  private view = new DataView(this.buf.buffer);
-  private pos = 0;
+  // buf, view, pos and ensure are not private: the generated model writers write the names in place (generateModelWriter)
+  buf = new Uint8Array(256);
+  view = new DataView(this.buf.buffer);
+  pos = 0;
   /** The paths of the objects, arrays and Maps written in the current root value (EncodeOptions.references 'preserve'), undefined without the option. */
   private refs?: Map<object, number[]>;
   /** The step into the container open at each depth: the index of the element or the number of the entry being written (kept also without references: a store costs nothing measurable). */
@@ -135,7 +136,7 @@ export class Writer {
     return result;
   }
 
-  private ensure(count: number): void {
+  ensure(count: number): void {
     if (this.pos + count > this.buf.length) this.grow(count); // small enough to be inlined
   }
 
@@ -422,13 +423,13 @@ export class Writer {
 
   /** A property name: the encoded names are kept (they repeat in every object of a type). */
   private name(k: string): void {
-    let bytes = encodedKeys.get(k);
-    if (bytes === undefined) {
+    let encoded = encodedKeys.get(k);
+    if (encoded === undefined) {
       if (k.length > 32 || encodedKeys.size >= MaxEncodedKeys) return this.string(k);
-      bytes = encode(k);
-      encodedKeys.set(k, bytes);
+      encoded = new EncodedName(k);
+      encodedKeys.set(k, encoded);
     }
-    this.small(bytes);
+    this.encodedName(encoded);
   }
 
   /**
@@ -456,7 +457,7 @@ export class Writer {
       for (let t = 0; t < names.length; t++) {
         const v = o[names[t]];
         if (v === undefined) continue;
-        this.small(encoded[t]);
+        this.encodedName(encoded[t]);
         steps[depth] = count;
         writers[t](this, v, depth + 1);
         count++;
@@ -492,13 +493,17 @@ export class Writer {
     return extra;
   }
 
-  /** Pre-encoded bytes (a property name), copied by a loop: set() costs more for a few bytes. */
-  small(bytes: Uint8Array): void {
-    const n = bytes.length;
-    this.ensure(n);
-    const b = this.buf;
+  /** A pre-encoded property name: its 32 bit words, then the bytes after the last one (a loop per byte took 40% longer, set() longer still). */
+  encodedName(name: EncodedName): void {
+    this.ensure(name.length);
+    const view = this.view, words = name.words;
     let p = this.pos;
-    for (let t = 0; t < n; t++) b[p++] = bytes[t];
+    for (let t = 0; t < words.length; t++) {
+      view.setInt32(p, words[t]);
+      p += 4;
+    }
+    const tail = name.tail, b = this.buf;
+    for (let t = 0; t < tail.length; t++) b[p++] = tail[t];
     this.pos = p;
   }
 
@@ -674,7 +679,25 @@ export class Writer {
 }
 
 const hasOwn = Object.prototype.hasOwnProperty;
-const encodedKeys = new Map<string, Uint8Array>();
+const encodedKeys = new Map<string, EncodedName>();
+
+/** A property name as MsgPack (its str header and UTF-8 bytes), encoded once: they repeat in every object of a type. */
+class EncodedName {
+  readonly length: number;
+  /** The bytes as big-endian 32 bit words. */
+  readonly words: Int32Array;
+  /** The bytes after the last whole word (0-3). */
+  readonly tail: Uint8Array;
+
+  constructor(name: string) {
+    const bytes = encode(name);
+    const n = bytes.length >> 2;
+    this.length = bytes.length;
+    this.words = new Int32Array(n);
+    for (let t = 0; t < n; t++) this.words[t] = (bytes[4 * t] << 24) | (bytes[4 * t + 1] << 16) | (bytes[4 * t + 2] << 8) | bytes[4 * t + 3];
+    this.tail = bytes.slice(4 * n);
+  }
+}
 const MaxEncodedKeys = 4096;
 
 function typePropertyError(value: unknown): MsgPackError {
@@ -771,7 +794,7 @@ interface ModelPlan {
   names: string[];
   writers: ValueWriter[];
   /** The .NET names as MsgPack strings (the keys). */
-  encoded: Uint8Array[];
+  encoded: EncodedName[];
   /** The own keys of an instance that had no other properties than the model's. */
   shape?: string[];
   /** The generated code writing the properties (see generateModelWriter), null when it cannot be generated, undefined until first needed. */
@@ -790,13 +813,18 @@ let codeAllowed = true; // false once new Function failed (Content-Security-Poli
 function generateModelWriter(plan: ModelPlan): WriteProperties | null {
   const names = plan.names;
   if (!codeAllowed || names.length === 0 || names.length > 512) return null;
-  let code = `const ${names.map((_, t) => `e${t} = encoded[${t}], w${t} = writers[${t}]`).join(', ')};\nreturn function writeProperties(w, o, d, c) {\nconst steps = w.steps;\nlet v;\n`;
+  let code = `const ${names.map((_, t) => `w${t} = writers[${t}]`).join(', ')};\nreturn function writeProperties(w, o, d, c) {\nconst steps = w.steps;\nlet v;\n`;
   names.forEach((n, t) => {
-    code += `v = o[${JSON.stringify(n)}];\nif (v !== undefined) { w.small(e${t}); steps[d - 1] = c; w${t}(w, v, d); c++; }\n`;
+    const e = plan.encoded[t]; // the name's words as constants (17% faster writing invoices with models than encodedName)
+    let put = `w.ensure(${e.length});\nconst p = w.pos, view = w.view, b = w.buf;\n`;
+    for (let i = 0; i < e.words.length; i++) put += `view.setInt32(p + ${4 * i}, ${e.words[i]});\n`;
+    for (let i = 0; i < e.tail.length; i++) put += `b[p + ${4 * e.words.length + i}] = ${e.tail[i]};\n`;
+    put += `w.pos = p + ${e.length};\n`;
+    code += `v = o[${JSON.stringify(n)}];\nif (v !== undefined) {\n${put}steps[d - 1] = c; w${t}(w, v, d); c++; }\n`;
   });
   code += 'return c;\n};';
   try {
-    return (new Function('encoded', 'writers', code) as (encoded: Uint8Array[], writers: ValueWriter[]) => WriteProperties)(plan.encoded, plan.writers);
+    return (new Function('writers', code) as (writers: ValueWriter[]) => WriteProperties)(plan.writers);
   } catch {
     codeAllowed = false;
     return null;
@@ -809,7 +837,7 @@ function planOf(model: ModelClass | LearnedClass): ModelPlan {
   let plan = plans.get(model);
   if (plan === undefined) {
     const properties: readonly { name: string; field: string; type?: TypeExpr }[] = model.properties;
-    plan = { names: properties.map((p) => p.field), writers: properties.map((p) => (p.type === undefined ? writeAsIs : writerOf(p.type))), encoded: properties.map((p) => encode(p.name)) };
+    plan = { names: properties.map((p) => p.field), writers: properties.map((p) => (p.type === undefined ? writeAsIs : writerOf(p.type))), encoded: properties.map((p) => new EncodedName(p.name)) };
     plans.set(model, plan);
   }
   return plan;

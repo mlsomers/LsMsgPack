@@ -86,6 +86,8 @@ export class MsgPackStreamReader {
 
   private head: Head = Head.None;
   private headSchema: Schema | null = null; // null without the indexed schema
+  /** A value of the head's body had references: the next ones are read with 'preserve' at once (DecodeOptions.references 'default' reads a value with references twice). */
+  private bodyPreserving = false;
   private headRoot?: TypeExpr;
   private readonly inline: Schema[] = []; // the inline schemas of the stream (one instance per schema: its plans are made once)
   private readonly types = new Map<unknown, TypeExpr>();
@@ -575,7 +577,11 @@ export class MsgPackStreamReader {
 
   /** @param headSchema in the body of a head: its schema (null without the indexed schema), otherwise undefined */
   private decodeObject(bytes: Uint8Array, start: number, end: number, headSchema: Schema | null | undefined, type: TypeExpr | undefined, prefix: number[] | undefined): { value: unknown; end: number } {
-    if (headSchema !== undefined) return this.decoder.readValue(bytes, start, end, headSchema, type, prefix);
+    if (headSchema !== undefined) {
+      const result = this.decoder.readValue(bytes, start, end, headSchema, type, prefix, this.bodyPreserving);
+      if (result.preserved) this.bodyPreserving = true;
+      return result;
+    }
     if (!this.decoder.usesIndexedSchema) return this.decoder.decodeAt(bytes, start, end); // each object a payload of its own: a compressed body too (DecodeOptions.compression)
     return this.decoder.decodeAt(bytes, start, end, (id) => this.store.get(id), (schemaBytes) => this.inlineSchema(schemaBytes), type);
   }
@@ -635,6 +641,7 @@ export class MsgPackStreamReader {
     this.head = Head.None;
     this.headSchema = null;
     this.headRoot = undefined;
+    this.bodyPreserving = false;
     if (this.decoder.usesIndexedSchema) {
       await this.run(() => {
         this.skipStreamValues();
