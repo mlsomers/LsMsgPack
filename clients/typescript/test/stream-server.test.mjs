@@ -31,6 +31,9 @@ test('a table: a head with the described schema and an array of unknown length',
   await reader.readHead();
   const invoices = await collect(reader.elements());
   assertLikeJson(invoices, await json('/expected/invoices?count=60'));
+  // the server writes with Preserve: a customer whose shipping address is the billing address has a reference (every invoice but each fourth). The reader reads the elements after
+  // the first one with references with 'preserve' at once: the ones without get their own addresses still
+  assert.deepStrictEqual(invoices.map((i) => i.Customer.ShippingAddress === i.Customer.BillingAddress), invoices.map((_, t) => (t + 1) % 4 !== 0)); // the server numbers them from 1
   assert.ok(await reader.read());
   assert.strictEqual(reader.getInteger(), 60, 'the next entry');
   assert.strictEqual(await reader.read(), false, 'the index is skipped');

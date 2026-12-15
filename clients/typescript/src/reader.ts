@@ -88,19 +88,10 @@ export class MsgPackReader {
   /** A string of the given number of UTF-8 bytes. */
   str(length: number): string {
     this.need(length);
-    const bytes = this.bytes;
     const start = this.pos;
     this.pos += length;
-    if (length <= 32) { // short ASCII strings (property values, keys) without the decoder call: the codes in an array, one fromCharCode (+= per character was 25% slower, TextDecoder wins beyond 32)
-      const codes = new Array<number>(length);
-      for (let t = 0; t < length; t++) {
-        const c = bytes[start + t];
-        if (c > 127) return textDecoder.decode(bytes.subarray(start, start + length));
-        codes[t] = c;
-      }
-      return String.fromCharCode.apply(null, codes);
-    }
-    return textDecoder.decode(bytes.subarray(start, start + length));
+    if (length <= 32) return shortString(this.bytes, start, length);
+    return textDecoder.decode(this.bytes.subarray(start, start + length));
   }
 
   /** A copy, so the result does not keep the whole payload alive. */
@@ -328,6 +319,40 @@ function cachedKey(reader: MsgPackReader, bytes: Uint8Array, start: number, leng
   keyBytes[slot] = bytes.slice(start, start + length);
   keyStrings[slot] = key;
   return key;
+}
+
+// Short string values repeat within a payload and between payloads (descriptions, codes, names, cities): the same ASCII bytes give the same string instance.
+// A hit costs a hash and a compare of the codes, less than making the string, and the repeats are one string in the heap (100 invoices: 4580 short strings, 1910 different).
+const StringSlots = 4096; // a power of two
+const stringHashes = new Int32Array(StringSlots);
+const strings: string[] = new Array<string>(StringSlots).fill('');
+/** An array of codes per length, reused: fromCharCode.apply takes the codes of one, so a miss allocates only the string. */
+const codesOfLength: number[][] = [];
+for (let n = 0; n <= 32; n++) codesOfLength.push(new Array<number>(n).fill(0));
+
+/** A string of up to 32 bytes: ASCII through the cache, the codes in an array and one fromCharCode (+= per character was 25% slower, TextDecoder wins beyond 32). */
+function shortString(bytes: Uint8Array, start: number, length: number): string {
+  const end = start + length;
+  let h = 0x811c9dc5 ^ length; // FNV-1a, with the length (4 bytes per multiply: no faster in a whole decode)
+  for (let t = start; t < end; t++) h = Math.imul(h ^ bytes[t], 0x01000193);
+  h ^= h >>> 15;
+  const slot = h & (StringSlots - 1);
+  const known = strings[slot];
+  if (stringHashes[slot] === h && known.length === length) {
+    let i = 0;
+    while (i < length && known.charCodeAt(i) === bytes[start + i]) i++;
+    if (i === length) return known;
+  }
+  const codes = codesOfLength[length];
+  for (let i = 0; i < length; i++) {
+    const c = bytes[start + i];
+    if (c > 127) return textDecoder.decode(bytes.subarray(start, end)); // not cached: the compare is by codes
+    codes[i] = c;
+  }
+  const s = String.fromCharCode.apply(null, codes);
+  stringHashes[slot] = h;
+  strings[slot] = s;
+  return s;
 }
 
 /** Extension type -2: a big-endian two's complement integer. */

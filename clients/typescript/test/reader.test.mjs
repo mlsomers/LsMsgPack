@@ -104,3 +104,10 @@ test('map keys: the same text for the same bytes, also for keys that share a slo
   const bytes = reference(maps);
   for (let round = 0; round < 2; round++) assert.deepStrictEqual(read(bytes), decode(bytes), `round ${round}`);
 });
+
+test('short strings: the same text for the same bytes through the string cache, also for strings of one length with the same hash', () => {
+  const strings = ['k000z8j8', 'k001d562']; // the same hash in shortString: the cached one is compared before it is used
+  for (let t = 0; t < 6000; t++) strings.push((t % 5 === 0 ? 'ü' : '') + t.toString(36).repeat(1 + (t % 11)).slice(0, 32)); // more than its slots, non-ASCII ones are not cached
+  const bytes = reference([...strings, ...strings.slice().reverse(), 'k000z8j8', 'k001d562', 'k000z8j8']);
+  for (let round = 0; round < 2; round++) assert.deepStrictEqual(read(bytes), decode(bytes), `round ${round}`);
+});
