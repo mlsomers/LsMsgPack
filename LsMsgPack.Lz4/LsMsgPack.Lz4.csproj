@@ -21,7 +21,7 @@
   <ItemGroup>
     <!-- Only the public MsgPackCompression of Core: works with LsMsgPack and LsMsgPackDebug alike -->
     <ProjectReference Include="..\LsMsgPackCore\LsMsgPack.Core.csproj" />
-    <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
+    <PackageReference Include="K4os.Compression.LZ4" Version="1.3.10" />
   </ItemGroup>
 
 </Project>
