@@ -52,14 +52,12 @@ namespace LsMsgPack.Writing
       if (!RuntimeFeature.IsDynamicCodeSupported) // never true after CanCompile, but a constant for NativeAOT: it then leaves out the expression compiler
         return IsDefaultBoxed;
 #endif
-      if (type.IsValueType && OwnEquals(type))
-        return TypedEquals(type) ?? IsDefaultBoxed;
-      if (!type.IsValueType || OwnEquals(type) || type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null) != null) // Core's default is what that constructor makes
+      if (!type.IsValueType)
         return IsDefaultBoxed;
       try
       {
         ParameterExpression value = Expression.Parameter(type.MakeByRefType(), "value");
-        Expression body = FieldsAreDefault(value, type, 0);
+        Expression body = StructDefault.Compare(value, type);
         if (body is null)
           return IsDefaultBoxed;
         return Expression.Lambda<RefPredicate<T>>(body, value).Compile();
@@ -68,6 +66,25 @@ namespace LsMsgPack.Writing
       {
         return IsDefaultBoxed;
       }
+    }
+  }
+
+  /// <summary>
+  /// The comparison of <see cref="StructDefault{T}"/> as an expression: compiled there, or part of the writer of the class that has the struct (<see cref="CompiledWriter"/>).
+  /// </summary>
+  internal static class StructDefault
+  {
+    /// <param name="value">The struct (a variable or parameter: used once per field)</param>
+    /// <returns>A bool, null when the struct is compared as Core does (boxed)</returns>
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = TrimReasons.ModelTypes)]
+    internal static Expression Compare(Expression value, Type type)
+    {
+      if (type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null) != null) // Core's default is what that constructor makes
+        return null;
+      if (!OwnEquals(type))
+        return FieldsAreDefault(value, type, 0);
+      MethodInfo equals = PlatformEquals(type); // default(T).Equals(value) through IEquatable<T>; other structs: their Equals(object) may differ from Equals(T)
+      return equals is null ? null : Expression.Call(Expression.Default(type), equals, value);
     }
 
     /// <returns>null when the fields cannot be compared here (then the struct is compared boxed)</returns>
@@ -125,29 +142,6 @@ namespace LsMsgPack.Writing
         return Expression.Call(Expression.Constant(defaultField), typeof(object).GetMethod(nameof(Equals), new Type[] { typeof(object) }), Expression.Convert(value, typeof(object)));
       }
       return FieldsAreDefault(value, type, depth + 1);
-    }
-
-    /// <summary>
-    /// <c>default(T).Equals(value)</c> through IEquatable&lt;T&gt; for a framework or Unity struct (<see cref="PlatformEquals"/>), null for other structs: their Equals(object) may differ from Equals(T).
-    /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = TrimReasons.ModelTypes)]
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Only compiled where the runtime supports dynamic code (PropertyAccessor.CanCompile), a failure compares boxed.")]
-    private static RefPredicate<T> TypedEquals(Type type)
-    {
-      if (type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null) != null) // Core's default is what that constructor makes
-        return null;
-      MethodInfo equals = PlatformEquals(type);
-      if (equals is null)
-        return null;
-      try
-      {
-        ParameterExpression value = Expression.Parameter(type.MakeByRefType(), "value");
-        return Expression.Lambda<RefPredicate<T>>(Expression.Call(Expression.Default(type), equals, value), value).Compile();
-      }
-      catch (Exception)
-      {
-        return null;
-      }
     }
 
     /// <summary>

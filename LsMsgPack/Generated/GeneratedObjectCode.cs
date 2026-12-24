@@ -116,7 +116,13 @@ namespace LsMsgPack.Generated
     /// The writers write DateTimes in the format of the plan (<see cref="GeneratedWritePlan.DateTimestamp"/>: <see cref="MsgPackWriter.NativeDateTime"/> by default; version 6).
     /// Without it (the code writes timestamps) the runtime writes the DateTime members of a serializer with <c>DateTimeFormat.Native</c>.
     /// </summary>
-    DateTimeFormats = 2048
+    DateTimeFormats = 2048,
+
+    /// <summary>
+    /// <see cref="GeneratedObjectCode{T}.WriteUnrolled"/> and <see cref="GeneratedObjectCode{T}.WriteUnrolledMap"/> write numbers in the default encoding (compact integers, big-endian: <see cref="MsgPackRun"/>;
+    /// version 7). With other options the runtime calls <see cref="GeneratedObjectCode{T}.Write"/>.
+    /// </summary>
+    Runs = 4096
   }
 
   /// <summary>
@@ -243,19 +249,19 @@ namespace LsMsgPack.Generated
         if (p.UnrolledMap)
         {
           end = 0; // only for trimmed arrays
-          return WriteUnrolledMap(c, (T)value, keys, infos, p);
+          return WriteUnrolledMap(c, Unsafe.As<T>(value), keys, infos, p); // the plan is of the value's type; a cast is a lookup in shared generic code
         }
       }
       else if (p.UnrolledTrimmed) // ObjectPlan.WriteTrimmed (arrays without trimming that are not unrolled call Write)
-        return WriteUnrolledTrimmed(c, (T)value, infos, p, out end);
+        return WriteUnrolledTrimmed(c, Unsafe.As<T>(value), infos, p, out end);
       if (p.UntilCompiled > 0)
         p.CountLoop();
-      return Write(c, (T)value, keys, infos, p, out end);
+      return Write(c, Unsafe.As<T>(value), keys, infos, p, out end);
     }
 
     internal sealed override void WriteUnrolledBoxed(WriteContext c, object value, FullPropertyInfo[] infos, GeneratedWritePlan p)
     {
-      WriteUnrolled(c, (T)value, infos, p);
+      WriteUnrolled(c, Unsafe.As<T>(value), infos, p);
     }
 
     internal sealed override void ReadPositionalBoxed(ReadContext c, object target, PropReader[] props, int items, GeneratedReadPlan p)
@@ -442,6 +448,28 @@ namespace LsMsgPack.Generated
     /// </summary>
     public readonly bool DecimalString;
 
+    /// <summary>
+    /// The keys of the maps of this plan are the .NET names of the properties, encoded in UTF-8 with the shortest header: the generated code has them as constants (little-endian machines).
+    /// </summary>
+    public bool PlainNames { get; private set; }
+
+    /// <param name="keys">The keys of the plan, which every map written with it has</param>
+    internal void SetNames(byte[][] keys)
+    {
+      if (!BitConverter.IsLittleEndian)
+        return;
+      for (int t = 0; t < keys.Length; t++)
+      {
+        byte[] name = System.Text.Encoding.UTF8.GetBytes(_infos[t].Name);
+        int header = name.Length < 32 ? 1 : 2;
+        byte[] key = keys[t];
+        if (key.Length != name.Length + header || name.Length > 255 || key[0] != (header == 1 ? (byte)(0xA0 | name.Length) : (byte)0xD9) || (header == 2 && key[1] != (byte)name.Length)
+          || !new ReadOnlySpan<byte>(key, header, name.Length).SequenceEqual(name))
+          return;
+      }
+      PlainNames = true;
+    }
+
     internal readonly bool Unrolled;
 
     /// <summary>
@@ -470,6 +498,12 @@ namespace LsMsgPack.Generated
     /// The plan that compiles the writer after <see cref="UntilCompiled"/>.
     /// </summary>
     internal ObjectPlan LoopPlan;
+
+    /// <summary>
+    /// The plan this is the compiled writer of (set before it is compiled), null for generated code.
+    /// </summary>
+    internal ObjectPlan CompiledFor;
+    internal Serializer Serializer { get { return _serializer; } }
     private readonly PropWriter[] _props;
     private readonly Serializer _serializer;
 
@@ -489,14 +523,26 @@ namespace LsMsgPack.Generated
       /// <see cref="FilterNone"/>, <see cref="FilterDefault"/> or <see cref="FilterBoxed"/>, decided when the plan is built.
       /// </summary>
       internal byte Filter;
+
+      /// <summary>
+      /// The plan of an object the generated code writes within this one (<see cref="Nested"/>), found at the first value; null when there is none.
+      /// </summary>
+      internal ObjectPlan Nested;
+
+      /// <summary>
+      /// <see cref="Nested"/> was looked for and the value is left to its handler.
+      /// </summary>
+      internal bool NotNested;
     }
+
+    private readonly FullPropertyInfo[] _infos;
 
     private const byte FilterNone = 0;
     private const byte FilterDefault = 1; // FilterDefaultValues, typed (ValueHandler.IncludeByDefault)
     private const byte FilterBoxed = 2; // a [DefaultValue]: the properties a filter decides by their owner have no generated member (Serializer.WriteMember)
 
     internal GeneratedWritePlan(Serializer serializer, GeneratedObjectCode code, int[] ids, bool filterDefaults, bool unspecifiedIsUtc, bool dateTimestamp, bool trim, byte decimalCode, bool guidString, bool decimalString,
-      bool unrolled, bool unrolledMap, bool unrolledTrimmed, PropWriter[] props)
+      bool unrolled, bool unrolledMap, bool unrolledTrimmed, PropWriter[] props, FullPropertyInfo[] infos)
     {
       _serializer = serializer;
       Code = code;
@@ -515,6 +561,60 @@ namespace LsMsgPack.Generated
       UnrolledMap = unrolledMap;
       UnrolledTrimmed = unrolledTrimmed;
       _props = props;
+      _infos = infos;
+    }
+
+    /// <summary>
+    /// Whether the generated code writes the value at the position, an object of only numbers, within this one (array layout): when these options write its type by the same context's unrolled code
+    /// and nothing else (<see cref="Serializer.WritesPlainly"/>). Does what the runtime does before the values (the type's place in the schema, the depth), so only for a value that is written.
+    /// </summary>
+    /// <returns>false: <see cref="Value{T}"/> writes it</returns>
+    public bool Nested(int position, WriteContext c)
+    {
+      ref ValueEntry entry = ref _values[position];
+      ObjectPlan plan = entry.Nested;
+      if (plan is null && (entry.NotNested || (plan = FindNested(position, c, false)) is null))
+        return false;
+      if (c.UsesSchema)
+        c.BeginNested(plan);
+      c.CheckNested(1);
+      return true;
+    }
+
+    /// <summary>
+    /// <see cref="Nested"/> for the map layout.
+    /// </summary>
+    /// <param name="plainNames"><see cref="PlainNames"/> of the object's plan</param>
+    /// <returns>The keys of the object's properties, null: <see cref="Value{T}"/> writes it</returns>
+    public byte[][] NestedKeys(int position, WriteContext c, out bool plainNames)
+    {
+      plainNames = false;
+      ref ValueEntry entry = ref _values[position];
+      ObjectPlan plan = entry.Nested;
+      if (plan is null && (entry.NotNested || (plan = FindNested(position, c, true)) is null))
+        return null;
+      byte[][] keys = c.BeginObject(plan, out FullPropertyInfo[] unused);
+      c.CheckNested(1);
+      plainNames = plan.GeneratedPlan.PlainNames;
+      return keys;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private ObjectPlan FindNested(int position, WriteContext c, bool map)
+    {
+      FullPropertyInfo info = _infos[position];
+      if (_serializer.WritesPlainly(info))
+      {
+        ObjectPlan plan = _serializer.Plan(info.DeclaredType, !c.UsesSchema); // the mode is the one of this plan
+        GeneratedWritePlan generated = plan.GeneratedPlan;
+        if (generated != null && (map ? generated.UnrolledMap : generated.Unrolled) && generated.Code.GetType().DeclaringType == Code.GetType().DeclaringType) // of the same context: the code this one calls
+        {
+          _values[position].Nested = plan;
+          return plan;
+        }
+      }
+      _values[position].NotNested = true;
+      return null;
     }
 
     /// <summary>

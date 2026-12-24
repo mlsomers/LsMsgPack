@@ -84,6 +84,13 @@ namespace LsMsgPack.GeneratorTests
           : Create(assembly, "Shop.Money", ("Amount", 100.99m), ("Currency", "EUR")));
       if (fields)
         Set(first, "_discountPercent", 15);
+      if (assembly.GetType("Shop.Size") != null) // version 7 and later: runs of numbers, objects of numbers written within the line
+      {
+        Set(first, "Pieces", 300);
+        Set(first, "Weight", 70000L);
+        Set(first, "Box", Create(assembly, "Shop.Size", ("Width", 1.5f)));
+        Set(first, "Delivery", Create(assembly, "Shop.Period", ("FromDay", 3), ("ToDay", 200)));
+      }
       lines.Add(first);
       lines.Add(Create(assembly, "Shop.InvoiceLine", ("LineNumber", 2)));
       return Create(assembly, "Shop.Invoice",

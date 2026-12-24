@@ -123,7 +123,7 @@ namespace LsMsgPack.Writing
       LsMsgPackOptions options = serializer.Options;
       _array = options._objectLayout == ObjectLayout.Array;
       _trim = options._trimTrailingNulls;
-      Infos = names ? FullPropertyInfo.GetSerializedProps(type, options) : FullPropertyInfo.GetStaticallyIncludedProps(type, options);
+      Infos = PropertiesOf(serializer, type, names);
 
       Props = new PropWriter[Infos.Length];
       for (int t = 0; t < Infos.Length; t++)
@@ -143,6 +143,7 @@ namespace LsMsgPack.Writing
         NameKeys = new byte[Infos.Length][];
         for (int t = 0; t < Infos.Length; t++)
           NameKeys[t] = serializer.EncodeKey(Infos[t].PropertyId);
+        GeneratedPlan?.SetNames(NameKeys);
       }
       else
       {
@@ -175,6 +176,14 @@ namespace LsMsgPack.Writing
           }
         }
       }
+    }
+
+    /// <summary>
+    /// The properties of a plan, see <see cref="Infos"/>.
+    /// </summary>
+    internal static FullPropertyInfo[] PropertiesOf(Serializer serializer, Type type, bool names)
+    {
+      return names ? FullPropertyInfo.GetSerializedProps(type, serializer.Options) : FullPropertyInfo.GetStaticallyIncludedProps(type, serializer.Options);
     }
 
     /// <summary>
@@ -225,6 +234,7 @@ namespace LsMsgPack.Writing
         GeneratedWritePlan plan = code is null ? null : serializer.GeneratedWritePlan(code, Infos, Props);
         if (plan is null)
           return;
+        plan.CompiledFor = this;
         ((ICompiledCode)code).Compile(plan, serializer.Options._objectLayout != ObjectLayout.Array);
         Volatile.Write(ref GeneratedPlan, plan);
       }

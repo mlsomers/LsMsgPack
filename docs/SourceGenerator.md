@@ -111,6 +111,7 @@ The runtime checks once per class and serializer whether the generated code fits
 
 - Formats of other libraries when reading (`GuidFormat.String`, `DecimalFormat.String`), and custom extensions for a type. These affect only the properties of that type.
 - Custom dynamic filters, `AddTypeIdOption.Always`, and custom property id or type resolvers (the whole class).
+- Integers that are not compact (`DynamicallyCompact = false`) and little-endian output: classes with several numbers in a row, or with a nested object of only numbers, are written by the loop instead of the straight-line code (until the runtime compiled a writer, where it can).
 - Properties with `[DefaultValue]`, nested objects and collections (written and read by the runtime, which then uses the generated code of their class).
 - Values in another format than expected (an `int` written as a string, a number out of range): the runtime converts them, or throws, exactly as without the generator.
 - Collecting `ReadDifferences` and `ReadErrors` other than `FailFast`.

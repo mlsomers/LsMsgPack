@@ -49,12 +49,19 @@ namespace Shop
     [DataMember] public byte Precision;
   }
 
+  public struct Size { public float Width { get; set; } public float Height { get; set; } }
+  public class Period { public int FromDay { get; set; } public int ToDay { get; set; } }
+
   public class InvoiceLine
   {
     public int LineNumber { get; set; }
     public decimal Quantity { get; set; }
     public UnitOfMeasure Unit { get; set; }
     public Money UnitPrice { get; set; }
+    public int Pieces { get; set; }
+    public long Weight { get; set; }
+    public Size Box { get; set; }
+    public Period Delivery { get; set; }
     [DataMember] private int _discountPercent;
   }
 

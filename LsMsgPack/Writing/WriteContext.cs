@@ -143,6 +143,16 @@ namespace LsMsgPack.Writing
       return new MsgPackException($"The object graph is nested deeper than {nameof(LsMsgPackOptions)}.{nameof(LsMsgPackOptions.MaxDepth)} ({Serializer.Options._maxDepth}), it may contain a cycle.");
     }
 
+    /// <summary>
+    /// <see cref="EnterContainer"/> for an object a compiled writer writes as part of the object around it, which only has numbers: no container is entered below it.
+    /// </summary>
+    /// <param name="levels">How deep it is in the object being written, 1 for its own value</param>
+    internal void CheckNested(int levels)
+    {
+      if (Depth + levels > Serializer.Options._maxDepth)
+        throw TooDeep();
+    }
+
     internal void LeaveContainer()
     {
       Depth--;
@@ -223,6 +233,14 @@ namespace LsMsgPack.Writing
           }
           return SessionIdsOfAnother(plan, out infos);
       }
+    }
+
+    /// <summary>
+    /// <see cref="BeginObject"/> of an object a compiled writer writes as part of the object around it (array layout: no ids needed), with a schema.
+    /// </summary>
+    internal void BeginNested(ObjectPlan plan)
+    {
+      BeginObject(plan, out FullPropertyInfo[] unused);
     }
 
     /// <summary>

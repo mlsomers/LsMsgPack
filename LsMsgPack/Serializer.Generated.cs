@@ -2,6 +2,7 @@
 using LsMsgPack.Generated;
 using LsMsgPack.Meta;
 using LsMsgPack.Extensions;
+using LsMsgPack.IO;
 using LsMsgPack.Reading;
 using LsMsgPack.Writing;
 using System;
@@ -66,12 +67,14 @@ namespace LsMsgPack
       bool unrolledIds = ids.Length == code.UnrolledIds.Length;
       for (int t = 0; unrolledIds && t < ids.Length; t++)
         unrolledIds = ids[t] == code.UnrolledIds[t];
+      if (unrolledIds && (code.Capabilities & GeneratedCapabilities.Runs) != 0 && (!Options._dynamicallyCompact || MsgPackWriter.LittleEndianFor(Options)))
+        unrolledIds = false; // its unrolled code writes the default encoding of numbers: the loop, or with a JIT soon a compiled writer (GeneratedWritePlan.CountLoop)
       bool trim = Options._trimTrailingNulls;
       bool unrolled = unrolledIds && (code.Capabilities & GeneratedCapabilities.WriteUnrolled) != 0 && !trim;
       bool unrolledMap = unrolledIds && (code.Capabilities & GeneratedCapabilities.WriteUnrolledMap) != 0;
       bool unrolledTrimmed = unrolledIds && (code.Capabilities & GeneratedCapabilities.WriteUnrolledTrimmed) != 0 && trim;
       return new GeneratedWritePlan(this, code, ids, Filters == FilterMode.DefaultValues, Options._unspecifiedIsUtc, !Options._nativeDateTime, trim, DecimalCode(),
-        GetTypeInfo(typeof(Guid)).Kind == TypeKind.GuidString, GetTypeInfo(typeof(decimal)).Kind == TypeKind.DecimalString, unrolled, unrolledMap, unrolledTrimmed, props);
+        GetTypeInfo(typeof(Guid)).Kind == TypeKind.GuidString, GetTypeInfo(typeof(decimal)).Kind == TypeKind.DecimalString, unrolled, unrolledMap, unrolledTrimmed, props, infos);
     }
 
     /// <returns>The generated member of the property; -1 when there is none, or the generated code would write it otherwise than these options do (the runtime writes it)</returns>

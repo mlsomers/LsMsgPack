@@ -12,10 +12,27 @@ using System.Runtime.InteropServices;
 namespace LsMsgPack.Writing
 {
   /// <summary>
+  /// A <see cref="ValueHandler{T}"/> of any type.
+  /// </summary>
+  internal abstract class ValueHandler
+  {
+    /// <summary>
+    /// Writes the root value of a typed call.
+    /// </summary>
+    /// <param name="value">Not null, assignable to the type of the handler, which is a class</param>
+    internal abstract void WriteRoot(WriteContext c, object value, FullPropertyInfo root);
+  }
+
+  /// <summary>
   /// Writes values of a declared type without boxing them. Values of another runtime type (polymorphism) go through <see cref="Serializer.WriteBoxed"/>, which adds the type id.
   /// </summary>
-  internal abstract class ValueHandler<T> : IPreservable
+  internal abstract class ValueHandler<T> : ValueHandler, IPreservable
   {
+    internal override void WriteRoot(WriteContext c, object value, FullPropertyInfo root)
+    {
+      Write(c, Unsafe.As<object, T>(ref value), root); // no cast: in shared generic code it is a lookup
+    }
+
     /// <param name="value">Not null</param>
     /// <param name="assignedTo">The property or element the value is assigned to</param>
     internal abstract void Write(WriteContext c, T value, FullPropertyInfo assignedTo);
@@ -652,6 +669,11 @@ namespace LsMsgPack.Writing
         plan.WriteStruct(c, ref value, assignedTo); // the parameter by reference, no box
       else
         plan.Write(c, value, false, assignedTo);
+    }
+
+    internal override void WriteRoot(WriteContext c, object value, FullPropertyInfo root)
+    {
+      Write(c, Unsafe.As<object, T>(ref value), root); // of this class: not a second virtual call
     }
 
     /// <summary>

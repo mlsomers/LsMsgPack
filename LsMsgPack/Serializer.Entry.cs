@@ -27,6 +27,15 @@ namespace LsMsgPack
     /// </summary>
     internal sealed class WriteState
     {
+      /// <summary>
+      /// A call is using it: a flag on the thread's state, because taking it out of the thread-static field and putting it back is two accesses of that field and a write barrier per call.
+      /// </summary>
+      internal bool InUse;
+
+      /// <summary>
+      /// The state of a call within the call using this one (a getter or converter that serializes).
+      /// </summary>
+      internal WriteState Nested;
       internal Serializer Owner;
       internal WriteContext Context;
       internal MsgPackWriter Body = new MsgPackWriter(1024);
@@ -62,14 +71,24 @@ namespace LsMsgPack
     internal WriteState RentState()
     {
       WriteState state = _threadState;
-      _threadState = null;
-      if (state is null)
-        state = new WriteState();
+      if (state is null || state.InUse)
+        state = FreeState(state);
+      state.InUse = true;
       if (!ReferenceEquals(state.Owner, this))
       {
         state.Owner = this;
         state.Context = new WriteContext(this) { Inline = state.Inline };
       }
+      return state;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WriteState FreeState(WriteState state)
+    {
+      if (state is null)
+        return _threadState = new WriteState();
+      while (state.InUse)
+        state = state.Nested ?? (state.Nested = new WriteState());
       return state;
     }
 
@@ -79,7 +98,7 @@ namespace LsMsgPack
         state.Body = new MsgPackWriter(1024);
       if (state.Compressed != null && state.Compressed.Buf.Length > 1024 * 1024)
         state.Compressed = null;
-      _threadState = state;
+      state.InUse = false;
     }
 
     /// <summary>
@@ -158,7 +177,8 @@ namespace LsMsgPack
     /// Writes the payload: the value (names mode), or the schema (or a reference to it) followed by the value.
     /// </summary>
     /// <param name="value">The value, written by <paramref name="write"/> (it is <see cref="WriteContext.Root"/>): a struct of a typed call is in a <see cref="RootSlot{T}"/></param>
-    /// <param name="write">Writes the value (typed or boxed), may run twice with a schema reference (when the cached schema grows)</param>
+    /// <param name="write">Writes the value (typed or boxed), may run twice with a schema reference (when the cached schema grows); null: a class of exactly the declared type <paramref name="assignedTo"/>
+    /// of the typed calls, written by its handler (<see cref="WriteTyped"/>)</param>
     /// <param name="sink">Gets the payload instead of <paramref name="target"/> or <paramref name="result"/> (the stream writer)</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] // no call more for the calls without a state
     internal void Serialize(Type assignedTo, object value, Action<WriteContext, FullPropertyInfo> write, Stream target, out byte[] result, IPayloadSink sink = null)
@@ -192,7 +212,8 @@ namespace LsMsgPack
       try
       {
         WriteContext c = state.Context;
-        c.Root = value;
+        if (write != null) // storing a reference is a call (the write barrier): not where the value can be passed along
+          c.Root = value;
         c.Depth = 0;
         if (c.PathCount != 0)
           c.ClearPath();
@@ -210,7 +231,7 @@ namespace LsMsgPack
           c.Mode = IdMode.Names;
           if (!ReferenceEquals(c.IdSettings, Options))
             c.IdSettings = Options;
-          RunWrite(c, root, write);
+          RunWrite(c, root, value, write);
           Output(state, null, 0, false, c.W, target, sink, out result);
           return;
         }
@@ -236,7 +257,7 @@ namespace LsMsgPack
                 entry.Shared = shared = WriterShared(current);
               c.Mode = IdMode.Session;
               c.IdSettings = shared.Settings(Options);
-              RunWrite(c, root, write);
+              RunWrite(c, root, value, write);
               Output(state, current.Reference, current.Reference.Length, true, c.W, target, sink, out result);
               return;
             }
@@ -245,7 +266,7 @@ namespace LsMsgPack
             }
           }
 
-          SchemaSession session = WriteGrowing(store, assignedTo, c, root, write);
+          SchemaSession session = WriteGrowing(store, assignedTo, c, root, value, write);
           Output(state, session.Reference, session.Reference.Length, true, c.W, target, sink, out result);
           return;
         }
@@ -259,7 +280,7 @@ namespace LsMsgPack
           c.Inline.Clear();
           if (!ReferenceEquals(c.IdSettings, Options))
             c.IdSettings = Options;
-          RunWrite(c, root, write);
+          RunWrite(c, root, value, write);
           if (Options._schemaVersion == SchemaVersion.Described)
             schema.Raw(_described.Get(c.Inline, assignedTo, Options));
           else
@@ -272,7 +293,7 @@ namespace LsMsgPack
           SchemaSession session = new SchemaSession(resolver, Options);
           c.Mode = IdMode.Session;
           c.IdSettings = session.Apply(Options);
-          RunWrite(c, root, write);
+          RunWrite(c, root, value, write);
           schema.Raw(resolver.Pack(Options, assignedTo, Options));
         }
         Output(state, schema.Buf, schema.Pos, false, c.W, target, sink, out result);
@@ -287,17 +308,40 @@ namespace LsMsgPack
     /// <summary>
     /// Writes the value (one attempt): with <see cref="ReferenceHandling.Preserve"/> the references of the value are completed when it is (<see cref="ReferenceWriting.Finish"/>).
     /// </summary>
-    private void RunWrite(WriteContext c, FullPropertyInfo root, Action<WriteContext, FullPropertyInfo> write)
+    private void RunWrite(WriteContext c, FullPropertyInfo root, object value, Action<WriteContext, FullPropertyInfo> write)
     {
       if (!PreserveReferences)
       {
-        write(c, root);
+        if (write is null)
+          WriteTyped(c, root, value);
+        else
+          write(c, root);
         return;
       }
-      WritePreserving(c, root, write);
+      WritePreserving(c, root, value, write);
     }
 
-    private void WritePreserving(WriteContext c, FullPropertyInfo root, Action<WriteContext, FullPropertyInfo> write)
+    /// <summary>
+    /// The root value of a typed call of a class, by the handler of that class: no delegate per type, which shared generic code has to look up.
+    /// </summary>
+    private void WriteTyped(WriteContext c, FullPropertyInfo root, object value)
+    {
+      WriteRootEntry entry = c.Entry; // of the declared type
+      if (value is null)
+        c.W.Nil();
+      else if (entry.Handler != null)
+        Unsafe.As<ValueHandler>(entry.Handler).WriteRoot(c, value, root);
+      else
+      {
+        entry.Handler = _handlers.GetOrAdd(entry.AssignedTo, t => CreateHandler(t));
+        if (entry.Handler is null) // no code for a handler of the type (NativeAOT)
+          WriteBoxed(c, value, root);
+        else
+          ((ValueHandler)entry.Handler).WriteRoot(c, value, root);
+      }
+    }
+
+    private void WritePreserving(WriteContext c, FullPropertyInfo root, object value, Action<WriteContext, FullPropertyInfo> write)
     {
       ReferenceWriting references = c.References ?? (c.References = new ReferenceWriting());
       references.Start();
@@ -309,7 +353,10 @@ namespace LsMsgPack
       body.Moves = references;
       try
       {
-        write(c, root);
+        if (write is null)
+          WriteTyped(c, root, value);
+        else
+          write(c, root);
         references.Finish(body, start, Options, prefix);
       }
       finally
@@ -321,7 +368,7 @@ namespace LsMsgPack
     /// <summary>
     /// Writes with the writer session of the root type under the store's lock, which grows it (in a method of its own: a lambda that captures parameters allocates its closure where the method starts, on every call).
     /// </summary>
-    private SchemaSession WriteGrowing(SchemaStore store, Type assignedTo, WriteContext c, FullPropertyInfo root, Action<WriteContext, FullPropertyInfo> write)
+    private SchemaSession WriteGrowing(SchemaStore store, Type assignedTo, WriteContext c, FullPropertyInfo root, object value, Action<WriteContext, FullPropertyInfo> write)
     {
       SchemaSession session;
       store.RunWriter(assignedTo, Options, (s, sessionSettings) =>
@@ -334,7 +381,7 @@ namespace LsMsgPack
         c.W.Reset(Options);
         c.Mode = IdMode.Session;
         c.IdSettings = sessionSettings;
-        RunWrite(c, root, write);
+        RunWrite(c, root, value, write);
         return true;
       }, out session);
       return session;
@@ -442,13 +489,13 @@ namespace LsMsgPack
         try
         {
           c.Replay.Start();
-          WriteBody(c, state, depth, WriterShared(head.Session).Settings(Options), write, root);
+          WriteBody(c, state, depth, WriterShared(head.Session).Settings(Options), value, write, root);
         }
         catch (SchemaGrowthException) // the frozen session needs more: cache entries (the first value of a class), or classes the head does not have
         {
           SchemaSession grown = head.Session.Thaw(head.Settings);
           c.Replay.Repeat();
-          WriteBody(c, state, depth, grown.Apply(head.Settings), write, root);
+          WriteBody(c, state, depth, grown.Apply(head.Settings), value, write, root);
           byte[] schema = grown.Resolver.Pack(SchemaBytes.Canonical, head.Root, head.Settings); // as SchemaStore.PublishWriter
           if (SchemaId.Compute(schema, head.Settings._schemaVersion) != head.Id)
             throw new InvalidOperationException($"The {(value is null ? "value" : RootSlot.TypeOf(value).Name)} declared as {assignedTo.Name} needs a class the schema written in the head does not have: a value declared as object, or a class of an assembly that {head.Root.Name} does not reach (see {nameof(MsgPackOptions.CompleteSchemas)}). Nothing was written for it.");
@@ -465,7 +512,7 @@ namespace LsMsgPack
       }
     }
 
-    private static void WriteBody(WriteContext c, WriteState state, int depth, MsgPackOptions sessionSettings, Action<WriteContext, FullPropertyInfo> write, FullPropertyInfo root)
+    private static void WriteBody(WriteContext c, WriteState state, int depth, MsgPackOptions sessionSettings, object value, Action<WriteContext, FullPropertyInfo> write, FullPropertyInfo root)
     {
       c.Depth = depth;
       if (c.PathCount != 0)
@@ -476,7 +523,7 @@ namespace LsMsgPack
       c.W.Reset(c.Serializer.Options);
       c.Mode = IdMode.Session;
       c.IdSettings = sessionSettings;
-      c.Serializer.RunWrite(c, root, write);
+      c.Serializer.RunWrite(c, root, value, write);
     }
 
     #endregion
@@ -532,6 +579,11 @@ namespace LsMsgPack
         result = null;
         if (headLength > 0)
           target.Write(head, 0, headLength);
+#if NET8_0_OR_GREATER
+        if (target.GetType() == typeof(MemoryStream)) // its span overload does not check the array types as its other one does (other streams may only copy the span into an array)
+          target.Write(new ReadOnlySpan<byte>(body.Buf, 0, body.Pos));
+        else
+#endif
         body.CopyTo(target);
         return;
       }

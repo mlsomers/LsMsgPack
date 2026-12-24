@@ -27,9 +27,9 @@ namespace Shop
     public static ShopMsgPackContext Default { get; } = new ShopMsgPackContext();
 
     /// <summary>
-    /// Written by the generator (version 6 of the generated code).
+    /// Written by the generator (version 7 of the generated code).
     /// </summary>
-    public ShopMsgPackContext() : base(6)
+    public ShopMsgPackContext() : base(7)
     {
     }
 
@@ -38,6 +38,8 @@ namespace Shop
     [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(global::Shop.Address))]
     [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(global::Shop.InvoiceLine))]
     [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(global::Shop.Money))]
+    [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(global::Shop.Size))]
+    [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(global::Shop.Period))]
     protected override void AddTypes(global::LsMsgPack.Generated.GeneratedTypeSet types)
     {
       types.Add(typeof(global::Shop.Invoice), 0);
@@ -49,6 +51,8 @@ namespace Shop
       types.Add(typeof(global::Shop.InvoiceLine), 6);
       types.Add(typeof(global::Shop.UnitOfMeasure), 7);
       types.Add(typeof(global::Shop.Money), 8);
+      types.Add(typeof(global::Shop.Size), 9);
+      types.Add(typeof(global::Shop.Period), 10);
     }
 
     protected override global::LsMsgPack.Generated.GeneratedType Describe(int number)
@@ -64,6 +68,8 @@ namespace Shop
         case 6: return LsMsgPackType6.Describe();
         case 7: return LsMsgPackType7.Describe();
         case 8: return LsMsgPackType8.Describe();
+        case 9: return LsMsgPackType9.Describe();
+        case 10: return LsMsgPackType10.Describe();
         default: return null;
       }
     }
@@ -138,6 +144,10 @@ namespace Shop
           global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.InvoiceLine, decimal>("Quantity", o => o.Quantity, (o, v) => o.Quantity = v),
           global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.InvoiceLine, global::Shop.UnitOfMeasure>("Unit", o => o.Unit, (o, v) => o.Unit = v),
           global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.InvoiceLine, global::Shop.Money>("UnitPrice", o => o.UnitPrice, (o, v) => o.UnitPrice = v),
+          global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.InvoiceLine, int>("Pieces", o => o.Pieces, (o, v) => o.Pieces = v),
+          global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.InvoiceLine, long>("Weight", o => o.Weight, (o, v) => o.Weight = v),
+          global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.InvoiceLine, global::Shop.Size>("Box", o => o.Box, (o, v) => o.Box = v),
+          global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.InvoiceLine, global::Shop.Period>("Delivery", o => o.Delivery, (o, v) => o.Delivery = v),
           global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.InvoiceLine, int>("_discountPercent", o => LsMsgPackField0(o), (o, v) => LsMsgPackField0(o) = v));
       }
     }
@@ -158,6 +168,26 @@ namespace Shop
           global::LsMsgPack.Generated.GeneratedValues.StructProperty<global::Shop.Money, decimal>("Amount", (ref global::Shop.Money o) => o.Amount, (ref global::Shop.Money o, decimal v) => o.Amount = v),
           global::LsMsgPack.Generated.GeneratedValues.StructProperty<global::Shop.Money, string>("Currency", (ref global::Shop.Money o) => o.Currency, (ref global::Shop.Money o, string v) => o.Currency = v),
           global::LsMsgPack.Generated.GeneratedValues.StructProperty<global::Shop.Money, byte>("Precision", (ref global::Shop.Money o) => o.Precision, (ref global::Shop.Money o, byte v) => o.Precision = v));
+      }
+    }
+
+    private static class LsMsgPackType9
+    {
+      internal static global::LsMsgPack.Generated.GeneratedType Describe()
+      {
+        return global::LsMsgPack.Generated.GeneratedValues.Struct<global::Shop.Size>(null, new LsMsgPackCode9(),
+          global::LsMsgPack.Generated.GeneratedValues.StructProperty<global::Shop.Size, float>("Width", (ref global::Shop.Size o) => o.Width, (ref global::Shop.Size o, float v) => o.Width = v),
+          global::LsMsgPack.Generated.GeneratedValues.StructProperty<global::Shop.Size, float>("Height", (ref global::Shop.Size o) => o.Height, (ref global::Shop.Size o, float v) => o.Height = v));
+      }
+    }
+
+    private static class LsMsgPackType10
+    {
+      internal static global::LsMsgPack.Generated.GeneratedType Describe()
+      {
+        return global::LsMsgPack.Generated.GeneratedValues.Object<global::Shop.Period>(() => new global::Shop.Period(), new LsMsgPackCode10(),
+          global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.Period, int>("FromDay", o => o.FromDay, (o, v) => o.FromDay = v),
+          global::LsMsgPack.Generated.GeneratedValues.Property<global::Shop.Period, int>("ToDay", o => o.ToDay, (o, v) => o.ToDay = v));
       }
     }
 
@@ -1860,8 +1890,12 @@ namespace Shop
         new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.InvoiceLine), "Quantity", typeof(decimal), global::LsMsgPack.Generated.GeneratedKind.Decimal, false, true, true),
         new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.InvoiceLine), "Unit", typeof(global::Shop.UnitOfMeasure), global::LsMsgPack.Generated.GeneratedKind.Enum, false, true, true),
         new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.InvoiceLine), "UnitPrice", typeof(global::Shop.Money), global::LsMsgPack.Generated.GeneratedKind.None, false, true, true),
+        new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.InvoiceLine), "Pieces", typeof(int), global::LsMsgPack.Generated.GeneratedKind.Int32, false, true, true),
+        new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.InvoiceLine), "Weight", typeof(long), global::LsMsgPack.Generated.GeneratedKind.Int64, false, true, true),
+        new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.InvoiceLine), "Box", typeof(global::Shop.Size), global::LsMsgPack.Generated.GeneratedKind.None, false, true, true),
+        new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.InvoiceLine), "Delivery", typeof(global::Shop.Period), global::LsMsgPack.Generated.GeneratedKind.None, false, true, true),
         new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.InvoiceLine), "_discountPercent", typeof(int), global::LsMsgPack.Generated.GeneratedKind.Int32, false, true, true)
-      }, new int[] { 0, 1, 2, 3, 4 }, global::LsMsgPack.Generated.GeneratedCapabilities.Write | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolled | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolledMap | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolledTrimmed | global::LsMsgPack.Generated.GeneratedCapabilities.WriteFormats | global::LsMsgPack.Generated.GeneratedCapabilities.ReadPositional | global::LsMsgPack.Generated.GeneratedCapabilities.ReadPositionalNil | global::LsMsgPack.Generated.GeneratedCapabilities.ReadMap | global::LsMsgPack.Generated.GeneratedCapabilities.ReadFormats | global::LsMsgPack.Generated.GeneratedCapabilities.DateTimeFormats)
+      }, new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }, global::LsMsgPack.Generated.GeneratedCapabilities.Write | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolled | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolledMap | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolledTrimmed | global::LsMsgPack.Generated.GeneratedCapabilities.WriteFormats | global::LsMsgPack.Generated.GeneratedCapabilities.ReadPositional | global::LsMsgPack.Generated.GeneratedCapabilities.ReadPositionalNil | global::LsMsgPack.Generated.GeneratedCapabilities.ReadMap | global::LsMsgPack.Generated.GeneratedCapabilities.ReadFormats | global::LsMsgPack.Generated.GeneratedCapabilities.DateTimeFormats | global::LsMsgPack.Generated.GeneratedCapabilities.Runs)
       {
       }
 
@@ -1876,6 +1910,7 @@ namespace Shop
         int v0;
         decimal v1;
         global::Shop.UnitOfMeasure v2;
+        long v3;
         bool decimalString = p.DecimalString;
         end = w.Pos;
         for (int t = 0; t < ids.Length; t++)
@@ -1935,6 +1970,40 @@ namespace Shop
               break;
             case 4:
             {
+              v0 = o.Pieces;
+              if (filter && v0 == 0)
+              {
+                written = false;
+                break;
+              }
+              if (key != null)
+                w.Raw(key);
+              w.Int32(v0);
+              written = true;
+              break;
+            }
+            case 5:
+            {
+              v3 = o.Weight;
+              if (filter && v3 == 0)
+              {
+                written = false;
+                break;
+              }
+              if (key != null)
+                w.Raw(key);
+              w.Int64(v3);
+              written = true;
+              break;
+            }
+            case 6:
+              written = p.Value<global::Shop.Size>(t, c, o.Box, key, infos[t]);
+              break;
+            case 7:
+              written = p.Value<global::Shop.Period>(t, c, o.Delivery, key, infos[t]);
+              break;
+            case 8:
+            {
               v0 = LsMsgPackField0(o);
               if (filter && v0 == 0)
               {
@@ -1973,6 +2042,11 @@ namespace Shop
         int v0;
         decimal v1;
         global::Shop.UnitOfMeasure v2;
+        long v3;
+        global::Shop.Size v4;
+        global::Shop.Period v5;
+        byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
+        int at;
         v0 = o.LineNumber;
         if (filter && v0 == 0)
           w.Nil();
@@ -1996,13 +2070,44 @@ namespace Shop
         }
         if (!p.Value<global::Shop.Money>(3, c, o.UnitPrice, null, infos[3]))
           w.Nil();
-        v0 = LsMsgPackField0(o);
-        if (filter && v0 == 0)
-          w.Nil();
-        else
+        w.Ensure(41);
+        b = w.Buf;
+        at = w.Pos;
+        v0 = o.Pieces;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+        v3 = o.Weight;
+        at = filter && v3 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int64(b, at, v3, true, false);
+        v4 = o.Box;
+        if (filter && LsMsgPackCode9.Omitted(ref v4))
+          at = global::LsMsgPack.IO.MsgPackRun.Nil(b, at);
+        else if (p.Nested(6, c))
+          at = LsMsgPackCode9.Items(ref v4, b, at, filter);
+        else // by its handler, outside the run
         {
-          w.Int32(v0);
+          w.Pos = at;
+          if (!p.Value<global::Shop.Size>(6, c, v4, null, infos[6]))
+            w.Nil();
+          w.Ensure(16);
+          b = w.Buf;
+          at = w.Pos;
         }
+        v5 = o.Delivery;
+        if (v5 == null)
+          at = global::LsMsgPack.IO.MsgPackRun.Nil(b, at);
+        else if (v5.GetType() == typeof(global::Shop.Period) && p.Nested(7, c))
+          at = LsMsgPackCode10.Items(v5, b, at, filter);
+        else // by its handler, outside the run
+        {
+          w.Pos = at;
+          if (!p.Value<global::Shop.Period>(7, c, v5, null, infos[7]))
+            w.Nil();
+          w.Ensure(5);
+          b = w.Buf;
+          at = w.Pos;
+        }
+        v0 = LsMsgPackField0(o);
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+        w.Pos = at;
       }
 
       private void WriteUnrolledFormats(global::LsMsgPack.Writing.WriteContext c, global::Shop.InvoiceLine o, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p)
@@ -2012,7 +2117,12 @@ namespace Shop
         int v0;
         decimal v1;
         global::Shop.UnitOfMeasure v2;
+        long v3;
+        global::Shop.Size v4;
+        global::Shop.Period v5;
         bool decimalString = p.DecimalString;
+        byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
+        int at;
         v0 = o.LineNumber;
         if (filter && v0 == 0)
           w.Nil();
@@ -2039,13 +2149,44 @@ namespace Shop
         }
         if (!p.Value<global::Shop.Money>(3, c, o.UnitPrice, null, infos[3]))
           w.Nil();
-        v0 = LsMsgPackField0(o);
-        if (filter && v0 == 0)
-          w.Nil();
-        else
+        w.Ensure(41);
+        b = w.Buf;
+        at = w.Pos;
+        v0 = o.Pieces;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+        v3 = o.Weight;
+        at = filter && v3 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int64(b, at, v3, true, false);
+        v4 = o.Box;
+        if (filter && LsMsgPackCode9.Omitted(ref v4))
+          at = global::LsMsgPack.IO.MsgPackRun.Nil(b, at);
+        else if (p.Nested(6, c))
+          at = LsMsgPackCode9.Items(ref v4, b, at, filter);
+        else // by its handler, outside the run
         {
-          w.Int32(v0);
+          w.Pos = at;
+          if (!p.Value<global::Shop.Size>(6, c, v4, null, infos[6]))
+            w.Nil();
+          w.Ensure(16);
+          b = w.Buf;
+          at = w.Pos;
         }
+        v5 = o.Delivery;
+        if (v5 == null)
+          at = global::LsMsgPack.IO.MsgPackRun.Nil(b, at);
+        else if (v5.GetType() == typeof(global::Shop.Period) && p.Nested(7, c))
+          at = LsMsgPackCode10.Items(v5, b, at, filter);
+        else // by its handler, outside the run
+        {
+          w.Pos = at;
+          if (!p.Value<global::Shop.Period>(7, c, v5, null, infos[7]))
+            w.Nil();
+          w.Ensure(5);
+          b = w.Buf;
+          at = w.Pos;
+        }
+        v0 = LsMsgPackField0(o);
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+        w.Pos = at;
       }
 
       public override int WriteUnrolledMap(global::LsMsgPack.Writing.WriteContext c, global::Shop.InvoiceLine o, byte[][] keys, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p)
@@ -2058,6 +2199,12 @@ namespace Shop
         int v0;
         decimal v1;
         global::Shop.UnitOfMeasure v2;
+        long v3;
+        global::Shop.Size v4;
+        global::Shop.Period v5;
+        byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
+        int at;
+        bool names = p.PlainNames;
         v0 = o.LineNumber;
         if (!filter || !(v0 == 0))
         {
@@ -2081,10 +2228,58 @@ namespace Shop
         }
         if (p.Value<global::Shop.Money>(3, c, o.UnitPrice, keys[3], infos[3]))
           count++;
+        w.Ensure(22 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 4, 6));
+        b = w.Buf;
+        at = w.Pos;
+        v0 = o.Pieces;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x736563656950A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[4]);
+          at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+          count++;
+        }
+        v3 = o.Weight;
+        if (!filter || !(v3 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696557A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[5]);
+          at = global::LsMsgPack.IO.MsgPackRun.Int64(b, at, v3, true, false);
+          count++;
+        }
+        w.Pos = at;
+        v4 = o.Box;
+        if (!filter || !LsMsgPackCode9.Omitted(ref v4))
+        {
+          byte[][] nested = p.NestedKeys(6, c, out bool plain);
+          if (nested != null)
+          {
+            w.Raw(keys[6]);
+            w.Ensure(19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
+            w.Pos = LsMsgPackCode9.Entries(ref v4, w.Buf, w.Pos, filter, nested, plain);
+            count++;
+          }
+          else if (p.Value<global::Shop.Size>(6, c, v4, keys[6], infos[6]))
+            count++;
+        }
+        v5 = o.Delivery;
+        if (v5 != null && v5.GetType() == typeof(global::Shop.Period))
+        {
+          byte[][] nested = p.NestedKeys(7, c, out bool plain);
+          if (nested != null)
+          {
+            w.Raw(keys[7]);
+            w.Ensure(19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
+            w.Pos = LsMsgPackCode10.Entries(v5, w.Buf, w.Pos, filter, nested, plain);
+            count++;
+          }
+          else if (p.Value<global::Shop.Period>(7, c, v5, keys[7], infos[7]))
+            count++;
+        }
+        else if (p.Value<global::Shop.Period>(7, c, v5, keys[7], infos[7]))
+          count++;
         v0 = LsMsgPackField0(o);
         if (!filter || !(v0 == 0))
         {
-          w.Raw(keys[4]);
+          w.Raw(keys[8]);
           w.Int32(v0);
           count++;
         }
@@ -2099,7 +2294,13 @@ namespace Shop
         int v0;
         decimal v1;
         global::Shop.UnitOfMeasure v2;
+        long v3;
+        global::Shop.Size v4;
+        global::Shop.Period v5;
         bool decimalString = p.DecimalString;
+        byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
+        int at;
+        bool names = p.PlainNames;
         v0 = o.LineNumber;
         if (!filter || !(v0 == 0))
         {
@@ -2126,10 +2327,58 @@ namespace Shop
         }
         if (p.Value<global::Shop.Money>(3, c, o.UnitPrice, keys[3], infos[3]))
           count++;
+        w.Ensure(22 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 4, 6));
+        b = w.Buf;
+        at = w.Pos;
+        v0 = o.Pieces;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x736563656950A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[4]);
+          at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+          count++;
+        }
+        v3 = o.Weight;
+        if (!filter || !(v3 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696557A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[5]);
+          at = global::LsMsgPack.IO.MsgPackRun.Int64(b, at, v3, true, false);
+          count++;
+        }
+        w.Pos = at;
+        v4 = o.Box;
+        if (!filter || !LsMsgPackCode9.Omitted(ref v4))
+        {
+          byte[][] nested = p.NestedKeys(6, c, out bool plain);
+          if (nested != null)
+          {
+            w.Raw(keys[6]);
+            w.Ensure(19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
+            w.Pos = LsMsgPackCode9.Entries(ref v4, w.Buf, w.Pos, filter, nested, plain);
+            count++;
+          }
+          else if (p.Value<global::Shop.Size>(6, c, v4, keys[6], infos[6]))
+            count++;
+        }
+        v5 = o.Delivery;
+        if (v5 != null && v5.GetType() == typeof(global::Shop.Period))
+        {
+          byte[][] nested = p.NestedKeys(7, c, out bool plain);
+          if (nested != null)
+          {
+            w.Raw(keys[7]);
+            w.Ensure(19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
+            w.Pos = LsMsgPackCode10.Entries(v5, w.Buf, w.Pos, filter, nested, plain);
+            count++;
+          }
+          else if (p.Value<global::Shop.Period>(7, c, v5, keys[7], infos[7]))
+            count++;
+        }
+        else if (p.Value<global::Shop.Period>(7, c, v5, keys[7], infos[7]))
+          count++;
         v0 = LsMsgPackField0(o);
         if (!filter || !(v0 == 0))
         {
-          w.Raw(keys[4]);
+          w.Raw(keys[8]);
           w.Int32(v0);
           count++;
         }
@@ -2148,6 +2397,7 @@ namespace Shop
         int v0;
         decimal v1;
         global::Shop.UnitOfMeasure v2;
+        long v3;
         v0 = o.LineNumber;
         if (filter && v0 == 0)
           w.Nil();
@@ -2177,13 +2427,39 @@ namespace Shop
           w.Nil();
         else if (w.Pos != start + 1 || w.Buf[start] != 0xC0)
         { last = 4; end = w.Pos; }
-        v0 = LsMsgPackField0(o);
+        v0 = o.Pieces;
         if (filter && v0 == 0)
           w.Nil();
         else
         {
           w.Int32(v0);
           last = 5; end = w.Pos;
+        }
+        v3 = o.Weight;
+        if (filter && v3 == 0)
+          w.Nil();
+        else
+        {
+          w.Int64(v3);
+          last = 6; end = w.Pos;
+        }
+        start = w.Pos;
+        if (!p.Value<global::Shop.Size>(6, c, o.Box, null, infos[6]))
+          w.Nil();
+        else if (w.Pos != start + 1 || w.Buf[start] != 0xC0)
+        { last = 7; end = w.Pos; }
+        start = w.Pos;
+        if (!p.Value<global::Shop.Period>(7, c, o.Delivery, null, infos[7]))
+          w.Nil();
+        else if (w.Pos != start + 1 || w.Buf[start] != 0xC0)
+        { last = 8; end = w.Pos; }
+        v0 = LsMsgPackField0(o);
+        if (filter && v0 == 0)
+          w.Nil();
+        else
+        {
+          w.Int32(v0);
+          last = 9; end = w.Pos;
         }
         return last;
       }
@@ -2198,6 +2474,7 @@ namespace Shop
         int v0;
         decimal v1;
         global::Shop.UnitOfMeasure v2;
+        long v3;
         bool decimalString = p.DecimalString;
         v0 = o.LineNumber;
         if (filter && v0 == 0)
@@ -2231,13 +2508,39 @@ namespace Shop
           w.Nil();
         else if (w.Pos != start + 1 || w.Buf[start] != 0xC0)
         { last = 4; end = w.Pos; }
-        v0 = LsMsgPackField0(o);
+        v0 = o.Pieces;
         if (filter && v0 == 0)
           w.Nil();
         else
         {
           w.Int32(v0);
           last = 5; end = w.Pos;
+        }
+        v3 = o.Weight;
+        if (filter && v3 == 0)
+          w.Nil();
+        else
+        {
+          w.Int64(v3);
+          last = 6; end = w.Pos;
+        }
+        start = w.Pos;
+        if (!p.Value<global::Shop.Size>(6, c, o.Box, null, infos[6]))
+          w.Nil();
+        else if (w.Pos != start + 1 || w.Buf[start] != 0xC0)
+        { last = 7; end = w.Pos; }
+        start = w.Pos;
+        if (!p.Value<global::Shop.Period>(7, c, o.Delivery, null, infos[7]))
+          w.Nil();
+        else if (w.Pos != start + 1 || w.Buf[start] != 0xC0)
+        { last = 8; end = w.Pos; }
+        v0 = LsMsgPackField0(o);
+        if (filter && v0 == 0)
+          w.Nil();
+        else
+        {
+          w.Int32(v0);
+          last = 9; end = w.Pos;
         }
         return last;
       }
@@ -2267,6 +2570,12 @@ namespace Shop
                 o.Unit = default(global::Shop.UnitOfMeasure);
                 continue;
               case 4:
+                o.Pieces = default(int);
+                continue;
+              case 5:
+                o.Weight = default(long);
+                continue;
+              case 8:
                 LsMsgPackField0(o) = default(int);
                 continue;
             }
@@ -2308,6 +2617,29 @@ namespace Shop
               break;
             }
             case 4:
+            {
+              int start = r.Pos;
+              if (r.TryReadInt64(out long v))
+              {
+                if (v >= int.MinValue && v <= int.MaxValue)
+                {
+                  o.Pieces = (int)v;
+                  continue;
+                }
+                r.Pos = start;
+              }
+              break;
+            }
+            case 5:
+            {
+              if (r.TryReadInt64(out long v))
+              {
+                o.Weight = v;
+                continue;
+              }
+              break;
+            }
+            case 8:
             {
               int start = r.Pos;
               if (r.TryReadInt64(out long v))
@@ -2393,6 +2725,39 @@ namespace Shop
               break;
             }
             case 4:
+            {
+              int start = r.Pos;
+              if (r.TryReadInt64(out long v))
+              {
+                if (v >= int.MinValue && v <= int.MaxValue)
+                {
+                  o.Pieces = (int)v;
+                  continue;
+                }
+                r.Pos = start;
+              }
+              if (r.TryReadNil())
+              {
+                o.Pieces = default(int);
+                continue;
+              }
+              break;
+            }
+            case 5:
+            {
+              if (r.TryReadInt64(out long v))
+              {
+                o.Weight = v;
+                continue;
+              }
+              if (r.TryReadNil())
+              {
+                o.Weight = default(long);
+                continue;
+              }
+              break;
+            }
+            case 8:
             {
               int start = r.Pos;
               if (r.TryReadInt64(out long v))
@@ -2511,9 +2876,9 @@ namespace Shop
         }
         if (count == 0)
           return next;
-        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 17, 0x756F637369645FB0UL, 0x6E6563726550746EUL, 0UL, 0x746E656372655074UL)) // "_discountPercent"
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 7, 0x656950A6UL, 0UL, 0UL, 0x73656365UL)) // "Pieces"
         {
-          r.Pos += 17;
+          r.Pos += 7;
           count--;
           next = 5;
           prop = props[4];
@@ -2524,20 +2889,93 @@ namespace Shop
             {
               if (v >= int.MinValue && v <= int.MaxValue)
               {
-                LsMsgPackField0(o) = (int)v;
+                o.Pieces = (int)v;
                 goto read4;
               }
               r.Pos = start;
             }
             if (r.TryReadNil())
             {
-              LsMsgPackField0(o) = default(int);
+              o.Pieces = default(int);
               goto read4;
             }
           }
           prop.Read(c, o); // another format, or read as the runtime does
         }
         read4:
+        if (count == 0)
+          return next;
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 7, 0x696557A6UL, 0UL, 0UL, 0x74686769UL)) // "Weight"
+        {
+          r.Pos += 7;
+          count--;
+          next = 6;
+          prop = props[5];
+          if (prop.GeneratedId == 5)
+          {
+            if (r.TryReadInt64(out long v))
+            {
+              o.Weight = v;
+              goto read5;
+            }
+            if (r.TryReadNil())
+            {
+              o.Weight = default(long);
+              goto read5;
+            }
+          }
+          prop.Read(c, o); // another format, or read as the runtime does
+        }
+        read5:
+        if (count == 0)
+          return next;
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 4, 0x786F42A3UL, 0UL, 0UL, 0x786F42A3UL)) // "Box"
+        {
+          r.Pos += 4;
+          count--;
+          next = 7;
+          prop = props[6];
+          prop.Read(c, o); // another format, or read as the runtime does
+        }
+        if (count == 0)
+          return next;
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 9, 0x726576696C6544A8UL, 0UL, 0UL, 0x79726576696C6544UL)) // "Delivery"
+        {
+          r.Pos += 9;
+          count--;
+          next = 8;
+          prop = props[7];
+          prop.Read(c, o); // another format, or read as the runtime does
+        }
+        if (count == 0)
+          return next;
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 17, 0x756F637369645FB0UL, 0x6E6563726550746EUL, 0UL, 0x746E656372655074UL)) // "_discountPercent"
+        {
+          r.Pos += 17;
+          count--;
+          next = 9;
+          prop = props[8];
+          if (prop.GeneratedId == 8)
+          {
+            int start = r.Pos;
+            if (r.TryReadInt64(out long v))
+            {
+              if (v >= int.MinValue && v <= int.MaxValue)
+              {
+                LsMsgPackField0(o) = (int)v;
+                goto read8;
+              }
+              r.Pos = start;
+            }
+            if (r.TryReadNil())
+            {
+              LsMsgPackField0(o) = default(int);
+              goto read8;
+            }
+          }
+          prop.Read(c, o); // another format, or read as the runtime does
+        }
+        read8:
         return next;
       }
     }
@@ -3097,6 +3535,730 @@ namespace Shop
           global::LsMsgPack.Generated.GeneratedIO.Read(prop, c, ref o); // another format, or read as the runtime does
         }
         read2:
+        return next;
+      }
+    }
+
+    /// <summary>
+    /// The generated writer and reader of Shop.Size.
+    /// </summary>
+    private sealed class LsMsgPackCode9 : global::LsMsgPack.Generated.GeneratedStructCode<global::Shop.Size>
+    {
+      public LsMsgPackCode9() : base(new global::LsMsgPack.Generated.GeneratedMember[]
+      {
+        new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.Size), "Width", typeof(float), global::LsMsgPack.Generated.GeneratedKind.Single, false, true, true),
+        new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.Size), "Height", typeof(float), global::LsMsgPack.Generated.GeneratedKind.Single, false, true, true)
+      }, new int[] { 0, 1 }, global::LsMsgPack.Generated.GeneratedCapabilities.Write | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolled | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolledMap | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolledTrimmed | global::LsMsgPack.Generated.GeneratedCapabilities.WriteFormats | global::LsMsgPack.Generated.GeneratedCapabilities.ReadPositional | global::LsMsgPack.Generated.GeneratedCapabilities.ReadPositionalNil | global::LsMsgPack.Generated.GeneratedCapabilities.ReadMap | global::LsMsgPack.Generated.GeneratedCapabilities.ReadFormats | global::LsMsgPack.Generated.GeneratedCapabilities.DateTimeFormats | global::LsMsgPack.Generated.GeneratedCapabilities.Runs | global::LsMsgPack.Generated.GeneratedCapabilities.IsDefault)
+      {
+      }
+
+      public override bool IsDefault(ref global::Shop.Size v)
+      {
+        return Omitted(ref v);
+      }
+
+      internal static bool Omitted(ref global::Shop.Size v)
+      {
+        return v.Width == default(float) && v.Height == default(float);
+      }
+
+      public override int Write(global::LsMsgPack.Writing.WriteContext c, ref global::Shop.Size o, byte[][] keys, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p, out int end)
+      {
+        global::LsMsgPack.IO.MsgPackWriter w = c.W;
+        int[] ids = p.Ids;
+        bool filter = p.FilterDefaults;
+        bool trim = p.Trim && keys == null;
+        int count = 0;
+        int last = 0;
+        float v0;
+        end = w.Pos;
+        for (int t = 0; t < ids.Length; t++)
+        {
+          byte[] key = keys == null ? null : keys[t];
+          int start = w.Pos;
+          bool written;
+          switch (ids[t])
+          {
+            case 0:
+            {
+              v0 = o.Width;
+              if (filter && v0 == 0)
+              {
+                written = false;
+                break;
+              }
+              if (key != null)
+                w.Raw(key);
+              w.Single(v0);
+              written = true;
+              break;
+            }
+            case 1:
+            {
+              v0 = o.Height;
+              if (filter && v0 == 0)
+              {
+                written = false;
+                break;
+              }
+              if (key != null)
+                w.Raw(key);
+              w.Single(v0);
+              written = true;
+              break;
+            }
+            default:
+              written = p.Runtime(t, c, ref o, key, infos[t]);
+              break;
+          }
+          if (written)
+            count++;
+          else if (key == null)
+            w.Nil(); // the array layout: nil for a value the filters leave out
+          if (trim && (w.Pos != start + 1 || w.Buf[start] != 0xC0)) // nil is the only value of one byte 0xC0
+          {
+            last = t + 1;
+            end = w.Pos;
+          }
+        }
+        return trim ? last : count;
+      }
+
+      public override void WriteUnrolled(global::LsMsgPack.Writing.WriteContext c, ref global::Shop.Size o, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p)
+      {
+        global::LsMsgPack.IO.MsgPackWriter w = c.W;
+        bool filter = p.FilterDefaults;
+        float v0;
+        byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
+        int at;
+        w.Ensure(10);
+        b = w.Buf;
+        at = w.Pos;
+        v0 = o.Width;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
+        v0 = o.Height;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
+        w.Pos = at;
+      }
+
+      public override int WriteUnrolledMap(global::LsMsgPack.Writing.WriteContext c, ref global::Shop.Size o, byte[][] keys, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p)
+      {
+        global::LsMsgPack.IO.MsgPackWriter w = c.W;
+        bool filter = p.FilterDefaults;
+        int count = 0;
+        float v0;
+        byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
+        int at;
+        bool names = p.PlainNames;
+        w.Ensure(18 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 0, 2));
+        b = w.Buf;
+        at = w.Pos;
+        v0 = o.Width;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x6874646957A5UL, 6) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
+          at = global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
+          count++;
+        }
+        v0 = o.Height;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696548A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
+          at = global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
+          count++;
+        }
+        w.Pos = at;
+        return count;
+      }
+
+      public override int WriteUnrolledTrimmed(global::LsMsgPack.Writing.WriteContext c, ref global::Shop.Size o, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p, out int end)
+      {
+        int last = 0;
+        global::LsMsgPack.IO.MsgPackWriter w = c.W;
+        bool filter = p.FilterDefaults;
+        end = w.Pos;
+        float v0;
+        v0 = o.Width;
+        if (filter && v0 == 0)
+          w.Nil();
+        else
+        {
+          w.Single(v0);
+          last = 1; end = w.Pos;
+        }
+        v0 = o.Height;
+        if (filter && v0 == 0)
+          w.Nil();
+        else
+        {
+          w.Single(v0);
+          last = 2; end = w.Pos;
+        }
+        return last;
+      }
+
+      internal static int Items(ref global::Shop.Size o, byte[] b, int at, bool filter)
+      {
+        at = global::LsMsgPack.IO.MsgPackRun.ShortArray(b, at, 2);
+        float v0;
+        v0 = o.Width;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
+        v0 = o.Height;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
+        return at;
+      }
+
+      internal static int Entries(ref global::Shop.Size o, byte[] b, int at, bool filter, byte[][] keys, bool names)
+      {
+        int count = 0;
+        int header = at++;
+        float v0;
+        v0 = o.Width;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x6874646957A5UL, 6) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
+          at = global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
+          count++;
+        }
+        v0 = o.Height;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696548A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
+          at = global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
+          count++;
+        }
+        global::LsMsgPack.IO.MsgPackRun.PatchShortMap(b, header, count);
+        return at;
+      }
+
+      public override void ReadPositional(global::LsMsgPack.Reading.ReadContext c, ref global::Shop.Size o, global::LsMsgPack.Reading.PropReader[] props, int items, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      {
+        global::LsMsgPack.IO.MsgPackReader r = c.R;
+        for (int t = 0; t < items; t++)
+        {
+          global::LsMsgPack.Reading.PropReader prop = t < props.Length ? props[t] : null;
+          if (prop == null)
+          {
+            r.Skip(c.Depth); // not a property of this type (added by a newer writer, or ignored here)
+            continue;
+          }
+          if (r.TryReadNil())
+          {
+            switch (prop.GeneratedId)
+            {
+              case 0:
+                o.Width = default(float);
+                continue;
+              case 1:
+                o.Height = default(float);
+                continue;
+            }
+            global::LsMsgPack.Generated.GeneratedIO.ReadNil(prop, ref o); // the value the writer leaves out (null, the default of the type or of [DefaultValue])
+            continue;
+          }
+          switch (prop.GeneratedId)
+          {
+            case 0:
+            {
+              if (r.TryReadSingle(out float v))
+              {
+                o.Width = v;
+                continue;
+              }
+              break;
+            }
+            case 1:
+            {
+              if (r.TryReadSingle(out float v))
+              {
+                o.Height = v;
+                continue;
+              }
+              break;
+            }
+          }
+          global::LsMsgPack.Generated.GeneratedIO.Read(prop, c, ref o); // another format: read as the runtime does
+        }
+      }
+
+      public override bool ReadMap(global::LsMsgPack.Reading.ReadContext c, ref global::Shop.Size o, global::LsMsgPack.Reading.ReadPlan plan, global::LsMsgPack.Reading.PropReader[] bound, int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      {
+        global::LsMsgPack.IO.MsgPackReader r = c.R;
+        int next = 0;
+        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        if (props != null)
+          next = ReadNames(c, ref o, props, ref count, p);
+        for (int t = 0; t < count; t++)
+        {
+          global::LsMsgPack.Reading.PropReader prop;
+          if (!global::LsMsgPack.Generated.GeneratedIO.TryReadKey(c, plan, bound, ref next, out prop))
+            return false;
+          if (prop == null)
+          {
+            r.Skip(c.Depth); // not a property of this type (removed, or ignored here)
+            continue;
+          }
+          switch (prop.GeneratedId)
+          {
+            case 0:
+            {
+              if (r.TryReadSingle(out float v))
+              {
+                o.Width = v;
+                continue;
+              }
+              if (r.TryReadNil())
+              {
+                o.Width = default(float);
+                continue;
+              }
+              break;
+            }
+            case 1:
+            {
+              if (r.TryReadSingle(out float v))
+              {
+                o.Height = v;
+                continue;
+              }
+              if (r.TryReadNil())
+              {
+                o.Height = default(float);
+                continue;
+              }
+              break;
+            }
+          }
+          global::LsMsgPack.Generated.GeneratedIO.Read(prop, c, ref o); // another format: read as the runtime does
+        }
+        return true;
+      }
+
+      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, ref global::Shop.Size o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      {
+        int next = 0;
+        global::LsMsgPack.IO.MsgPackReader r = c.R;
+        global::LsMsgPack.Reading.PropReader prop;
+        if (count == 0)
+          return next;
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 6, 0x646957A5UL, 0UL, 0UL, 0x68746469UL)) // "Width"
+        {
+          r.Pos += 6;
+          count--;
+          next = 1;
+          prop = props[0];
+          if (prop.GeneratedId == 0)
+          {
+            if (r.TryReadSingle(out float v))
+            {
+              o.Width = v;
+              goto read0;
+            }
+            if (r.TryReadNil())
+            {
+              o.Width = default(float);
+              goto read0;
+            }
+          }
+          global::LsMsgPack.Generated.GeneratedIO.Read(prop, c, ref o); // another format, or read as the runtime does
+        }
+        read0:
+        if (count == 0)
+          return next;
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 7, 0x696548A6UL, 0UL, 0UL, 0x74686769UL)) // "Height"
+        {
+          r.Pos += 7;
+          count--;
+          next = 2;
+          prop = props[1];
+          if (prop.GeneratedId == 1)
+          {
+            if (r.TryReadSingle(out float v))
+            {
+              o.Height = v;
+              goto read1;
+            }
+            if (r.TryReadNil())
+            {
+              o.Height = default(float);
+              goto read1;
+            }
+          }
+          global::LsMsgPack.Generated.GeneratedIO.Read(prop, c, ref o); // another format, or read as the runtime does
+        }
+        read1:
+        return next;
+      }
+    }
+
+    /// <summary>
+    /// The generated writer and reader of Shop.Period.
+    /// </summary>
+    private sealed class LsMsgPackCode10 : global::LsMsgPack.Generated.GeneratedObjectCode<global::Shop.Period>
+    {
+      public LsMsgPackCode10() : base(new global::LsMsgPack.Generated.GeneratedMember[]
+      {
+        new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.Period), "FromDay", typeof(int), global::LsMsgPack.Generated.GeneratedKind.Int32, false, true, true),
+        new global::LsMsgPack.Generated.GeneratedMember(typeof(global::Shop.Period), "ToDay", typeof(int), global::LsMsgPack.Generated.GeneratedKind.Int32, false, true, true)
+      }, new int[] { 0, 1 }, global::LsMsgPack.Generated.GeneratedCapabilities.Write | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolled | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolledMap | global::LsMsgPack.Generated.GeneratedCapabilities.WriteUnrolledTrimmed | global::LsMsgPack.Generated.GeneratedCapabilities.WriteFormats | global::LsMsgPack.Generated.GeneratedCapabilities.ReadPositional | global::LsMsgPack.Generated.GeneratedCapabilities.ReadPositionalNil | global::LsMsgPack.Generated.GeneratedCapabilities.ReadMap | global::LsMsgPack.Generated.GeneratedCapabilities.ReadFormats | global::LsMsgPack.Generated.GeneratedCapabilities.DateTimeFormats | global::LsMsgPack.Generated.GeneratedCapabilities.Runs)
+      {
+      }
+
+      public override int Write(global::LsMsgPack.Writing.WriteContext c, global::Shop.Period o, byte[][] keys, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p, out int end)
+      {
+        global::LsMsgPack.IO.MsgPackWriter w = c.W;
+        int[] ids = p.Ids;
+        bool filter = p.FilterDefaults;
+        bool trim = p.Trim && keys == null;
+        int count = 0;
+        int last = 0;
+        int v0;
+        end = w.Pos;
+        for (int t = 0; t < ids.Length; t++)
+        {
+          byte[] key = keys == null ? null : keys[t];
+          int start = w.Pos;
+          bool written;
+          switch (ids[t])
+          {
+            case 0:
+            {
+              v0 = o.FromDay;
+              if (filter && v0 == 0)
+              {
+                written = false;
+                break;
+              }
+              if (key != null)
+                w.Raw(key);
+              w.Int32(v0);
+              written = true;
+              break;
+            }
+            case 1:
+            {
+              v0 = o.ToDay;
+              if (filter && v0 == 0)
+              {
+                written = false;
+                break;
+              }
+              if (key != null)
+                w.Raw(key);
+              w.Int32(v0);
+              written = true;
+              break;
+            }
+            default:
+              written = p.Runtime(t, c, o, key, infos[t]);
+              break;
+          }
+          if (written)
+            count++;
+          else if (key == null)
+            w.Nil(); // the array layout: nil for a value the filters leave out
+          if (trim && (w.Pos != start + 1 || w.Buf[start] != 0xC0)) // nil is the only value of one byte 0xC0
+          {
+            last = t + 1;
+            end = w.Pos;
+          }
+        }
+        return trim ? last : count;
+      }
+
+      public override void WriteUnrolled(global::LsMsgPack.Writing.WriteContext c, global::Shop.Period o, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p)
+      {
+        global::LsMsgPack.IO.MsgPackWriter w = c.W;
+        bool filter = p.FilterDefaults;
+        int v0;
+        byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
+        int at;
+        w.Ensure(10);
+        b = w.Buf;
+        at = w.Pos;
+        v0 = o.FromDay;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+        v0 = o.ToDay;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+        w.Pos = at;
+      }
+
+      public override int WriteUnrolledMap(global::LsMsgPack.Writing.WriteContext c, global::Shop.Period o, byte[][] keys, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p)
+      {
+        global::LsMsgPack.IO.MsgPackWriter w = c.W;
+        bool filter = p.FilterDefaults;
+        int count = 0;
+        int v0;
+        byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
+        int at;
+        bool names = p.PlainNames;
+        w.Ensure(18 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 0, 2));
+        b = w.Buf;
+        at = w.Pos;
+        v0 = o.FromDay;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446D6F7246A7UL, 8) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
+          at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+          count++;
+        }
+        v0 = o.ToDay;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446F54A5UL, 6) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
+          at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+          count++;
+        }
+        w.Pos = at;
+        return count;
+      }
+
+      public override int WriteUnrolledTrimmed(global::LsMsgPack.Writing.WriteContext c, global::Shop.Period o, global::LsMsgPack.Meta.FullPropertyInfo[] infos, global::LsMsgPack.Generated.GeneratedWritePlan p, out int end)
+      {
+        int last = 0;
+        global::LsMsgPack.IO.MsgPackWriter w = c.W;
+        bool filter = p.FilterDefaults;
+        end = w.Pos;
+        int v0;
+        v0 = o.FromDay;
+        if (filter && v0 == 0)
+          w.Nil();
+        else
+        {
+          w.Int32(v0);
+          last = 1; end = w.Pos;
+        }
+        v0 = o.ToDay;
+        if (filter && v0 == 0)
+          w.Nil();
+        else
+        {
+          w.Int32(v0);
+          last = 2; end = w.Pos;
+        }
+        return last;
+      }
+
+      internal static int Items(global::Shop.Period o, byte[] b, int at, bool filter)
+      {
+        at = global::LsMsgPack.IO.MsgPackRun.ShortArray(b, at, 2);
+        int v0;
+        v0 = o.FromDay;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+        v0 = o.ToDay;
+        at = filter && v0 == 0 ? global::LsMsgPack.IO.MsgPackRun.Nil(b, at) : global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+        return at;
+      }
+
+      internal static int Entries(global::Shop.Period o, byte[] b, int at, bool filter, byte[][] keys, bool names)
+      {
+        int count = 0;
+        int header = at++;
+        int v0;
+        v0 = o.FromDay;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446D6F7246A7UL, 8) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
+          at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+          count++;
+        }
+        v0 = o.ToDay;
+        if (!filter || !(v0 == 0))
+        {
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446F54A5UL, 6) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
+          at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
+          count++;
+        }
+        global::LsMsgPack.IO.MsgPackRun.PatchShortMap(b, header, count);
+        return at;
+      }
+
+      public override void ReadPositional(global::LsMsgPack.Reading.ReadContext c, global::Shop.Period o, global::LsMsgPack.Reading.PropReader[] props, int items, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      {
+        global::LsMsgPack.IO.MsgPackReader r = c.R;
+        for (int t = 0; t < items; t++)
+        {
+          global::LsMsgPack.Reading.PropReader prop = t < props.Length ? props[t] : null;
+          if (prop == null)
+          {
+            r.Skip(c.Depth); // not a property of this type (added by a newer writer, or ignored here)
+            continue;
+          }
+          if (r.TryReadNil())
+          {
+            switch (prop.GeneratedId)
+            {
+              case 0:
+                o.FromDay = default(int);
+                continue;
+              case 1:
+                o.ToDay = default(int);
+                continue;
+            }
+            prop.ReadNil(o); // the value the writer leaves out (null, the default of the type or of [DefaultValue])
+            continue;
+          }
+          switch (prop.GeneratedId)
+          {
+            case 0:
+            {
+              int start = r.Pos;
+              if (r.TryReadInt64(out long v))
+              {
+                if (v >= int.MinValue && v <= int.MaxValue)
+                {
+                  o.FromDay = (int)v;
+                  continue;
+                }
+                r.Pos = start;
+              }
+              break;
+            }
+            case 1:
+            {
+              int start = r.Pos;
+              if (r.TryReadInt64(out long v))
+              {
+                if (v >= int.MinValue && v <= int.MaxValue)
+                {
+                  o.ToDay = (int)v;
+                  continue;
+                }
+                r.Pos = start;
+              }
+              break;
+            }
+          }
+          prop.Read(c, o); // another format: read as the runtime does
+        }
+      }
+
+      public override bool ReadMap(global::LsMsgPack.Reading.ReadContext c, global::Shop.Period o, global::LsMsgPack.Reading.ReadPlan plan, global::LsMsgPack.Reading.PropReader[] bound, int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      {
+        global::LsMsgPack.IO.MsgPackReader r = c.R;
+        int next = 0;
+        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        if (props != null)
+          next = ReadNames(c, o, props, ref count, p);
+        for (int t = 0; t < count; t++)
+        {
+          global::LsMsgPack.Reading.PropReader prop;
+          if (!global::LsMsgPack.Generated.GeneratedIO.TryReadKey(c, plan, bound, ref next, out prop))
+            return false;
+          if (prop == null)
+          {
+            r.Skip(c.Depth); // not a property of this type (removed, or ignored here)
+            continue;
+          }
+          switch (prop.GeneratedId)
+          {
+            case 0:
+            {
+              int start = r.Pos;
+              if (r.TryReadInt64(out long v))
+              {
+                if (v >= int.MinValue && v <= int.MaxValue)
+                {
+                  o.FromDay = (int)v;
+                  continue;
+                }
+                r.Pos = start;
+              }
+              if (r.TryReadNil())
+              {
+                o.FromDay = default(int);
+                continue;
+              }
+              break;
+            }
+            case 1:
+            {
+              int start = r.Pos;
+              if (r.TryReadInt64(out long v))
+              {
+                if (v >= int.MinValue && v <= int.MaxValue)
+                {
+                  o.ToDay = (int)v;
+                  continue;
+                }
+                r.Pos = start;
+              }
+              if (r.TryReadNil())
+              {
+                o.ToDay = default(int);
+                continue;
+              }
+              break;
+            }
+          }
+          prop.Read(c, o); // another format: read as the runtime does
+        }
+        return true;
+      }
+
+      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, global::Shop.Period o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      {
+        int next = 0;
+        global::LsMsgPack.IO.MsgPackReader r = c.R;
+        global::LsMsgPack.Reading.PropReader prop;
+        if (count == 0)
+          return next;
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 8, 0x7961446D6F7246A7UL, 0UL, 0UL, 0x7961446D6F7246A7UL)) // "FromDay"
+        {
+          r.Pos += 8;
+          count--;
+          next = 1;
+          prop = props[0];
+          if (prop.GeneratedId == 0)
+          {
+            int start = r.Pos;
+            if (r.TryReadInt64(out long v))
+            {
+              if (v >= int.MinValue && v <= int.MaxValue)
+              {
+                o.FromDay = (int)v;
+                goto read0;
+              }
+              r.Pos = start;
+            }
+            if (r.TryReadNil())
+            {
+              o.FromDay = default(int);
+              goto read0;
+            }
+          }
+          prop.Read(c, o); // another format, or read as the runtime does
+        }
+        read0:
+        if (count == 0)
+          return next;
+        if (global::LsMsgPack.Generated.GeneratedIO.KeyIs(r, 6, 0x446F54A5UL, 0UL, 0UL, 0x7961446FUL)) // "ToDay"
+        {
+          r.Pos += 6;
+          count--;
+          next = 2;
+          prop = props[1];
+          if (prop.GeneratedId == 1)
+          {
+            int start = r.Pos;
+            if (r.TryReadInt64(out long v))
+            {
+              if (v >= int.MinValue && v <= int.MaxValue)
+              {
+                o.ToDay = (int)v;
+                goto read1;
+              }
+              r.Pos = start;
+            }
+            if (r.TryReadNil())
+            {
+              o.ToDay = default(int);
+              goto read1;
+            }
+          }
+          prop.Read(c, o); // another format, or read as the runtime does
+        }
+        read1:
         return next;
       }
     }

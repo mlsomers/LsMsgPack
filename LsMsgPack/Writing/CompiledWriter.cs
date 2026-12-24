@@ -2,6 +2,7 @@
 using LsMsgPack.Extensions;
 using LsMsgPack.Generated;
 using LsMsgPack.IO;
+using LsMsgPack.TypeResolving.Types;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -210,9 +211,20 @@ namespace LsMsgPack.Writing
       if (type.ContainsGenericParameters || type.IsAbstract || type.IsInterface || IsByRefLike(type))
         return null;
 
-      GeneratedMember[] members = new GeneratedMember[infos.Length];
-      MemberInfo[] properties = new MemberInfo[infos.Length];
-      MethodInfo[] calls = null;
+      Describe(serializer, type, infos, out GeneratedMember[] members, out MemberInfo[] properties, out MethodInfo[] calls);
+      Type codeType = (type.IsValueType ? typeof(CompiledStructCode<>) : typeof(CompiledObjectCode<>)).MakeGenericType(type);
+      return (GeneratedObjectCode)Activator.CreateInstance(codeType, new object[] { members, properties, calls is null ? null : new ShouldSerializeCalls(calls, serializer.ShouldSerializeDefaultsFirst) });
+    }
+
+    /// <summary>
+    /// The members of the code for a plan's properties, in their order.
+    /// </summary>
+    /// <param name="calls">The ShouldSerialize methods the code calls, per member, null without any</param>
+    private static void Describe(Serializer serializer, Type type, FullPropertyInfo[] infos, out GeneratedMember[] members, out MemberInfo[] properties, out MethodInfo[] calls)
+    {
+      members = new GeneratedMember[infos.Length];
+      properties = new MemberInfo[infos.Length];
+      calls = null;
       for (int t = 0; t < infos.Length; t++)
       {
         MemberInfo member = infos[t].Member;
@@ -248,9 +260,6 @@ namespace LsMsgPack.Writing
         members[t] = new GeneratedMember(member.DeclaringType, member.Name, propertyType, kind, underlying != null && kind != GeneratedKind.None, canWrite, false);
         properties[t] = member;
       }
-
-      Type codeType = (type.IsValueType ? typeof(CompiledStructCode<>) : typeof(CompiledObjectCode<>)).MakeGenericType(type);
-      return (GeneratedObjectCode)Activator.CreateInstance(codeType, new object[] { members, properties, calls is null ? null : new ShouldSerializeCalls(calls, serializer.ShouldSerializeDefaultsFirst) });
     }
 
     /// <summary>
@@ -312,6 +321,11 @@ namespace LsMsgPack.Writing
       if (trim)
         body.Add(Expression.Assign(last, Expression.Constant(0)));
       int[] ids = plan.Ids;
+      if (map && plan.CompiledFor.NameKeys != null)
+      {
+        b.Items(body, keys, count);
+        ids = new int[0]; // written
+      }
       for (int t = 0; t < ids.Length; t++)
       {
         if (map)
@@ -359,9 +373,7 @@ namespace LsMsgPack.Writing
       Builder b = new Builder(type, byRef, members, properties, calls, plan);
       List<Expression> body = new List<Expression>();
       body.Add(Expression.Assign(b.W, Expression.Field(b.C, nameof(WriteContext.W))));
-      int[] ids = plan.Ids;
-      for (int t = 0; t < ids.Length; t++)
-        body.Add(b.Item(t, ids[t]));
+      b.Items(body, null, null);
       body.Add(Expression.Empty());
       return Expression.Lambda<TDelegate>(Expression.Block(typeof(void), b.Variables(), body), b.C, b.O, b.Infos, b.P).Compile();
     }
@@ -390,6 +402,7 @@ namespace LsMsgPack.Writing
       private readonly bool _guidString;
       private readonly bool _decimalString;
       private readonly bool _dateTimestamp;
+      private readonly GeneratedWritePlan _plan;
 
       /// <summary>
       /// One local per value type (not per property): the method's locals are zeroed per call.
@@ -403,6 +416,7 @@ namespace LsMsgPack.Writing
         _members = members;
         _properties = properties;
         _calls = calls;
+        _plan = plan;
         _filter = plan.FilterDefaults;
         _guidString = plan.GuidString;
         _decimalString = plan.DecimalString;
@@ -423,6 +437,12 @@ namespace LsMsgPack.Writing
       {
         List<ParameterExpression> variables = new List<ParameterExpression>(_values.Values);
         variables.Add(W);
+        if (_runs)
+        {
+          variables.Add(_buffer);
+          variables.Add(_at);
+        }
+        variables.AddRange(_counters.Values);
         return variables;
       }
 
@@ -504,6 +524,398 @@ namespace LsMsgPack.Writing
           write = Expression.IfThenElse(leftOut, Nil(), write);
         return Expression.Block(Expression.Assign(v, Get(id)), write);
       }
+
+      #region Runs of numbers
+
+      // Consecutive values of a known maximum size (numbers, and objects of only those) are written with the buffer and the position in locals (MsgPackRun): the space is reserved once
+      // for the whole run and the position stored once, instead of a call, a size test and a load and store of the position per value.
+
+      private readonly ParameterExpression _buffer = Expression.Variable(typeof(byte[]), "b");
+      private readonly ParameterExpression _at = Expression.Variable(typeof(int), "at");
+      private bool _runs; // the locals are used
+      private Expression _compact, _little;
+
+      /// <summary>
+      /// All items of an untrimmed array, or all entries of a map keyed by names: the plan's <see cref="ObjectPlan.NameKeys"/>, constants here.
+      /// </summary>
+      /// <param name="keys">The keys parameter of a map, null for an array</param>
+      /// <param name="count">Counts the entries of a map</param>
+      internal void Items(List<Expression> body, Expression keys, ParameterExpression count)
+      {
+        int[] ids = _plan.Ids;
+        ObjectPlan plan = _plan.CompiledFor;
+        Nested[] nested = new Nested[ids.Length];
+        int[] sizes = new int[ids.Length];
+        for (int t = ids.Length - 1; t >= 0; t--)
+        {
+          if (ids[t] < 0 || !_members[ids[t]].CanWrite || (keys != null && plan.NameKeys[t].Length > MaxKey))
+            continue;
+          if (_members[ids[t]].Kind == GeneratedKind.None)
+          {
+            nested[t] = NestedOf(plan.Infos[t], 1, keys != null);
+            sizes[t] = nested[t] is null ? 0 : nested[t].MaxSize;
+          }
+          else
+            sizes[t] = MaxSize(_members[ids[t]]);
+          if (sizes[t] > 0 && keys != null)
+            sizes[t] += plan.NameKeys[t].Length;
+        }
+
+        for (int t = 0; t < ids.Length;)
+        {
+          int end = t, size = keys is null ? 0 : KeySlack;
+          while (end < ids.Length && sizes[end] > 0)
+            size += sizes[end++];
+          if (end - t < 2 && (end == t || nested[t] is null)) // not a number, or one on its own
+          {
+            body.Add(keys is null ? Item(t, ids[t]) : Entry(t, keys, count));
+            t++;
+            continue;
+          }
+
+          StartRun(body, size);
+          for (; t < end; t++)
+          {
+            size -= sizes[t];
+            byte[] key = keys is null ? null : plan.NameKeys[t];
+            if (nested[t] != null)
+              NestedItem(body, t, nested[t], size, key, keys, count);
+            else
+              RunItem(body, ids[t], _members[ids[t]], Get(ids[t]), key, count);
+          }
+          body.Add(EndRun());
+        }
+      }
+
+      private Expression Entry(int position, Expression keys, ParameterExpression count)
+      {
+        return Expression.IfThen(Member(position, _plan.Ids[position], Expression.ArrayIndex(keys, Expression.Constant(position))), Expression.PreIncrementAssign(count));
+      }
+
+      /// <summary>
+      /// Longer keys are copied by the writer.
+      /// </summary>
+      private const int MaxKey = 40;
+
+      /// <summary>
+      /// Keys are stored in blocks of 8 bytes, the last one may go past the key (the value is written over it): the space reserved after a run.
+      /// </summary>
+      private const int KeySlack = 8;
+
+      /// <summary>
+      /// An encoded key as constants.
+      /// </summary>
+      private void PutKey(List<Expression> body, byte[] key)
+      {
+        for (int t = 0; t < key.Length; t += 8)
+        {
+          byte[] block = new byte[8];
+          int length = Math.Min(8, key.Length - t);
+          Array.Copy(key, t, block, 0, length);
+          body.Add(Put(nameof(MsgPackRun.Block), Expression.Constant(BitConverter.ToUInt64(block, 0)), Expression.Constant(length)));
+        }
+      }
+
+      /// <summary>
+      /// An item (<paramref name="key"/> null: nil when it is left out) or an entry of a map (nothing when it is left out, otherwise counted).
+      /// </summary>
+      /// <param name="leftOut">Whether the filters leave the value out, null without filters</param>
+      private void PutItem(List<Expression> body, Expression leftOut, Expression value, byte[] key, ParameterExpression count)
+      {
+        if (key is null)
+        {
+          body.Add(leftOut is null ? value : Expression.IfThenElse(leftOut, Put(nameof(MsgPackRun.Nil)), value));
+          return;
+        }
+        List<Expression> entry = new List<Expression>();
+        PutKey(entry, key);
+        entry.Add(value);
+        entry.Add(Expression.PreIncrementAssign(count));
+        Expression written = Expression.Block(typeof(void), entry);
+        body.Add(leftOut is null ? written : Expression.IfThenElse(leftOut, Expression.Empty(), written));
+      }
+
+      private void StartRun(List<Expression> body, int size)
+      {
+        if (!_runs)
+        {
+          _runs = true;
+          _compact = Expression.Constant(_plan.Serializer.Options._dynamicallyCompact);
+          _little = Expression.Constant(MsgPackWriter.LittleEndianFor(_plan.Serializer.Options));
+        }
+        body.Add(Reserve(size));
+      }
+
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression Reserve(int size)
+      {
+        return Expression.Block(
+          Expression.Call(W, nameof(MsgPackWriter.Ensure), null, Expression.Constant(size)),
+          Expression.Assign(_buffer, Expression.Field(W, nameof(MsgPackWriter.Buf))),
+          Expression.Assign(_at, Expression.Field(W, nameof(MsgPackWriter.Pos))));
+      }
+
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression EndRun()
+      {
+        return Expression.Assign(Expression.Field(W, nameof(MsgPackWriter.Pos)), _at);
+      }
+
+      /// <summary>
+      /// The most bytes a value of the member takes, 0 for a type whose values are not written in runs.
+      /// </summary>
+      private static int MaxSize(GeneratedMember member)
+      {
+        switch (member.Kind)
+        {
+          case GeneratedKind.Boolean: return 1;
+          case GeneratedKind.SByte:
+          case GeneratedKind.Byte: return 2;
+          case GeneratedKind.Int16:
+          case GeneratedKind.UInt16:
+          case GeneratedKind.Char: return 3;
+          case GeneratedKind.Int32:
+          case GeneratedKind.UInt32:
+          case GeneratedKind.Single: return 5;
+          case GeneratedKind.Int64:
+          case GeneratedKind.UInt64:
+          case GeneratedKind.Double:
+          case GeneratedKind.TimeSpan:
+          case GeneratedKind.Enum: return 9;
+          default: return 0;
+        }
+      }
+
+      /// <summary>
+      /// A number in a run (<see cref="PutItem"/>).
+      /// </summary>
+      /// <param name="id">The member of the object being written, -1 for one of an object within it (which has no ShouldSerialize methods)</param>
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private void RunItem(List<Expression> body, int id, GeneratedMember member, Expression get, byte[] key, ParameterExpression count)
+      {
+        ParameterExpression v = Value(member.PropertyType);
+        body.Add(Expression.Assign(v, get));
+        Expression put;
+        if (member.Nullable)
+        {
+          ParameterExpression u = Value(Nullable.GetUnderlyingType(member.PropertyType));
+          put = Expression.IfThenElse(Expression.Property(v, "HasValue"),
+            Expression.Block(Expression.Assign(u, Expression.Call(v, "GetValueOrDefault", null)), Put(member.Kind, u)),
+            Put(nameof(MsgPackRun.Nil)));
+        }
+        else
+          put = Put(member.Kind, v);
+        PutItem(body, id >= 0 ? LeftOut(id, member, v, key is null) : _filter ? Omitted(member, v) : null, put, key, count);
+      }
+
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression Put(GeneratedKind kind, Expression v)
+      {
+        switch (kind)
+        {
+          case GeneratedKind.Boolean: return Put(nameof(MsgPackRun.Bool), v);
+          case GeneratedKind.Byte: return Put(nameof(MsgPackRun.UInt8), v);
+          case GeneratedKind.Single: return Put(nameof(MsgPackRun.Single), v, _little);
+          case GeneratedKind.Double: return Put(nameof(MsgPackRun.Double), v, _little);
+          case GeneratedKind.SByte: return Put(nameof(MsgPackRun.SByte), v, _compact, _little);
+          case GeneratedKind.Int16: return Put(nameof(MsgPackRun.Int16), v, _compact, _little);
+          case GeneratedKind.Int32: return Put(nameof(MsgPackRun.Int32), v, _compact, _little);
+          case GeneratedKind.Int64: return Put(nameof(MsgPackRun.Int64), v, _compact, _little);
+          case GeneratedKind.UInt16: return Put(nameof(MsgPackRun.UInt16), v, _compact, _little);
+          case GeneratedKind.UInt32: return Put(nameof(MsgPackRun.UInt32), v, _compact, _little);
+          case GeneratedKind.UInt64: return Put(nameof(MsgPackRun.UInt64), v, _compact, _little);
+          case GeneratedKind.Char: return Put(nameof(MsgPackRun.UInt16), Expression.Convert(v, typeof(ushort)), _compact, _little); // as an unsigned 16 bit integer, like MessagePack-CSharp
+          case GeneratedKind.TimeSpan: return Put(nameof(MsgPackRun.Int64), Expression.Property(v, "Ticks"), _compact, _little);
+          case GeneratedKind.Enum:
+            Type underlying = Enum.GetUnderlyingType(v.Type);
+            return Put(KindOfNumber(underlying), Expression.Convert(v, underlying));
+        }
+        throw new InvalidOperationException("Not a number: " + kind);
+      }
+
+      private static GeneratedKind KindOfNumber(Type type)
+      {
+        switch (Type.GetTypeCode(type))
+        {
+          case TypeCode.SByte: return GeneratedKind.SByte;
+          case TypeCode.Int16: return GeneratedKind.Int16;
+          case TypeCode.Int32: return GeneratedKind.Int32;
+          case TypeCode.Int64: return GeneratedKind.Int64;
+          case TypeCode.Byte: return GeneratedKind.Byte;
+          case TypeCode.UInt16: return GeneratedKind.UInt16;
+          case TypeCode.UInt32: return GeneratedKind.UInt32;
+          default: return GeneratedKind.UInt64;
+        }
+      }
+
+      /// <summary>
+      /// <c>at = MsgPackRun.method(b, at, arguments)</c>
+      /// </summary>
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = Reason)]
+      private Expression Put(string method, params Expression[] arguments)
+      {
+        Expression[] all = new Expression[arguments.Length + 2];
+        all[0] = _buffer;
+        all[1] = _at;
+        arguments.CopyTo(all, 2);
+        return Expression.Assign(_at, Expression.Call(typeof(MsgPackRun), method, null, all));
+      }
+
+      /// <summary>
+      /// A struct or class of only numbers (and structs of those) that is written as part of the object that has it: without the calls to its handler, plan and code.
+      /// </summary>
+      private sealed class Nested
+      {
+        internal Type Type;
+        internal ObjectPlan Plan;
+        internal GeneratedMember[] Members;
+        internal MemberInfo[] Properties;
+        internal Nested[] Objects; // per member, null for a number
+        internal int Level;
+        internal bool Map;
+        internal int MaxSize;
+      }
+
+      /// <param name="level">1 for a value of the object being written</param>
+      /// <param name="map">The map layout: with the keys</param>
+      /// <returns>null when the property's handler writes the value</returns>
+      private Nested NestedOf(FullPropertyInfo info, int level, bool map)
+      {
+        Type type = info.DeclaredType;
+        Serializer serializer = _plan.Serializer;
+        if ((!type.IsValueType && level > 1) || !serializer.WritesPlainly(info)) // one class deep: classes can contain themselves
+          return null;
+
+        // From the properties, not from the type's plan: that compiles its writer when it is made with CompileWritersAfter 0, and a class can lead back to the one being compiled
+        bool names = _plan.CompiledFor.NameKeys != null;
+        FullPropertyInfo[] infos = ObjectPlan.PropertiesOf(serializer, type, names);
+        if (infos.Length == 0 || infos.Length >= (map ? 15 : 16)) // the header of one byte, also the one ObjectPlan.Write reserves for a type id more
+          return null;
+        Describe(serializer, type, infos, out GeneratedMember[] members, out MemberInfo[] properties, out MethodInfo[] calls);
+        if (calls != null)
+          return null;
+        Nested nested = new Nested() { Type = type, Members = members, Properties = properties, Objects = new Nested[members.Length], Level = level, Map = map, MaxSize = 1 };
+        for (int t = 0; t < members.Length; t++)
+        {
+          int size = 0;
+          if (members[t].CanWrite)
+          {
+            if (members[t].Kind != GeneratedKind.None)
+              size = MaxSize(members[t]);
+            else if (level < MaxNested)
+              size = (nested.Objects[t] = NestedOf(infos[t], level + 1, map))?.MaxSize ?? 0;
+          }
+          if (size == 0)
+            return null;
+          nested.MaxSize += size;
+        }
+        if (nested.MaxSize > MaxNestedSize)
+          return null;
+        nested.Plan = serializer.Plan(type, names); // only numbers below it
+        for (int t = 0; t < infos.Length && map; t++)
+        {
+          if (nested.Plan.NameKeys[t].Length > MaxKey)
+            return null;
+          nested.MaxSize += nested.Plan.NameKeys[t].Length;
+        }
+        return type.IsValueType && !nested.Plan.ByRef ? null : nested;
+      }
+
+      private const int MaxNested = 4;
+
+      /// <summary>
+      /// Larger objects keep their own code: the calls are a small part of them, and the code here is repeated for every property of the type.
+      /// </summary>
+      private const int MaxNestedSize = 100;
+
+      /// <param name="rest">The most bytes the values of the run after this one take</param>
+      /// <param name="key">The key of a map entry, null for an array item</param>
+      private void NestedItem(List<Expression> body, int position, Nested nested, int rest, byte[] key, Expression keys, ParameterExpression count)
+      {
+        ParameterExpression v = Value(nested.Type);
+        body.Add(Expression.Assign(v, Get(_plan.Ids[position])));
+        if (nested.Type.IsValueType)
+        {
+          PutItem(body, IsDefault(nested, v), NestedValue(nested, v), key, count);
+          return;
+        }
+
+        Expression isNull = Expression.Equal(v, Expression.Constant(null, v.Type));
+        List<Expression> item = new List<Expression>();
+        if (key is null || _filter)
+          PutItem(item, isNull, NestedValue(nested, v), key, count);
+        else
+          PutItem(item, null, Expression.IfThenElse(isNull, Put(nameof(MsgPackRun.Nil)), NestedValue(nested, v)), key, count);
+        if (nested.Type.IsSealed)
+        {
+          body.AddRange(item);
+          return;
+        }
+        body.Add(Expression.IfThenElse(Expression.OrElse(isNull, Expression.TypeEqual(v, nested.Type)), Expression.Block(typeof(void), item), // a derived class: its handler, outside the run
+          Expression.Block(typeof(void), EndRun(), key is null ? Item(position, _plan.Ids[position]) : Entry(position, keys, count), Reserve(rest))));
+      }
+
+      /// <returns>Whether FilterDefaultValues leaves the struct out, null without the filter</returns>
+      [UnconditionalSuppressMessage("AOT", "IL3050", Justification = Reason)]
+      [UnconditionalSuppressMessage("Trimming", "IL2055", Justification = Reason)]
+      private Expression IsDefault(Nested nested, ParameterExpression v)
+      {
+        if (!_filter)
+          return null;
+        return StructDefault.Compare(v, nested.Type) ?? Expression.Call(typeof(StructDefault<>).MakeGenericType(nested.Type).GetMethod("IsDefault", BindingFlags.Static | BindingFlags.NonPublic), v);
+      }
+
+      /// <summary>
+      /// What ObjectPlan.WriteStruct, Write and WriteArray do.
+      /// </summary>
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression NestedValue(Nested nested, ParameterExpression v)
+      {
+        List<Expression> body = new List<Expression>();
+        if (nested.Plan.NameKeys is null) // the type gets its place in the schema here
+          body.Add(Expression.Call(C, nameof(WriteContext.BeginNested), null, Expression.Constant(nested.Plan)));
+        body.Add(Expression.Call(C, nameof(WriteContext.CheckNested), null, Expression.Constant(nested.Level)));
+        ParameterExpression header = null, count = null; // of a map: patched when the entries are counted
+        if (nested.Map)
+        {
+          header = Counter("header", nested.Level);
+          count = Counter("entries", nested.Level);
+          body.Add(Expression.Assign(header, _at));
+          body.Add(Expression.Assign(count, Expression.Constant(0)));
+          body.Add(Expression.PreIncrementAssign(_at));
+        }
+        else
+          body.Add(Put(nameof(MsgPackRun.ShortArray), Expression.Constant(nested.Members.Length)));
+        for (int t = 0; t < nested.Members.Length; t++)
+        {
+          byte[] key = nested.Map ? nested.Plan.NameKeys[t] : null;
+          Expression get = Expression.MakeMemberAccess(v, nested.Properties[t]);
+          if (nested.Objects[t] is null)
+          {
+            RunItem(body, -1, nested.Members[t], get, key, count);
+            continue;
+          }
+          ParameterExpression inner = Value(nested.Objects[t].Type);
+          body.Add(Expression.Assign(inner, get));
+          PutItem(body, IsDefault(nested.Objects[t], inner), NestedValue(nested.Objects[t], inner), key, count);
+        }
+        if (nested.Map)
+          body.Add(Expression.Call(typeof(MsgPackRun), nameof(MsgPackRun.PatchShortMap), null, _buffer, header, count));
+        return Expression.Block(typeof(void), body);
+      }
+
+      private readonly Dictionary<string, ParameterExpression> _counters = new Dictionary<string, ParameterExpression>();
+
+      private ParameterExpression Counter(string name, int level)
+      {
+        name += level;
+        if (!_counters.TryGetValue(name, out ParameterExpression counter))
+          _counters.Add(name, counter = Expression.Variable(typeof(int), name));
+        return counter;
+      }
+
+      #endregion
 
       /// <summary>
       /// The dynamic filters for the member's value (read before, as the runtime's PropWriter reads it before the filters): FilterDefaultValues and the ShouldSerialize method,

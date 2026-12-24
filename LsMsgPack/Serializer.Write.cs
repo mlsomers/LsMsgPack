@@ -307,6 +307,20 @@ namespace LsMsgPack
         WriteBoxed(c, value, info);
     }
 
+    /// <summary>
+    /// A value of exactly the member's type is written by the plan of its type and nothing else (its handler is an <see cref="ObjectHandler{T}"/>: no converter, callbacks, cycle tracking, kept values,
+    /// references, type id), without the filters that are asked for the member: the code of the object that has it may write it itself.
+    /// </summary>
+    internal bool WritesPlainly(FullPropertyInfo info)
+    {
+      Type type = info.DeclaredType;
+      if (type.IsPrimitive || type.IsAbstract || type.IsArray || info.AssignedToType != type || info.MemberConverter != null || CallsShouldSerialize(info)
+        || info.CustomAttributes.ContainsKey(nameof(DefaultValueAttribute)) || info.CustomAttributes.ContainsKey(nameof(SerializeEnumerableAttribute)) || GetTypeInfo(type).Kind != TypeKind.Complex)
+        return false;
+      object handler = _handlers.TryGetValue(type, out object found) ? found : _handlers.GetOrAdd(type, t => CreateHandler(t));
+      return handler != null && handler.GetType().IsGenericType && handler.GetType().GetGenericTypeDefinition() == typeof(ObjectHandler<>);
+    }
+
     /// <returns>null when the runtime has no code for any handler of the type (NativeAOT, a value type): <see cref="Handler{T}"/> makes it</returns>
     private object CreateHandler(Type type)
     {
