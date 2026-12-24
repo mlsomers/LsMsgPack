@@ -64,7 +64,7 @@ A block must decompress to exactly the length it claims. The [other limits](secu
 
 ## Other readers
 
-- **MessagePack-CSharp** reads both layouts with `options.WithCompression(MessagePackCompression.Lz4Block)` (or `Lz4BlockArray`: its readers also take both), and LsMsgPack reads what it writes in either mode. For the rest of the format see [Compatibility](Compatibility.md#messagepack-csharp).
+- **MessagePack-CSharp** reads both layouts with `options.WithLz4Block()` of its package MessagePack.LZ4 (or `WithLz4BlockArray()`: its readers also take both), and LsMsgPack reads what it writes in either mode. For the rest of the format see [Compatibility](Compatibility.md#messagepack-csharp).
 - **The TypeScript client** reads both layouts with `compression: lz4` from `@lsmsgpack/client/lz4` (reading only), see [TypeScriptClient.md](TypeScriptClient.md#compressed-bodies).
 - **Readers without LZ4** (other libraries, the TypeScript client without the option) see an extension of type 99, or an array that starts with an extension of type 98.
 - **Extension types 98 and 99** mean a compressed body only where a body starts, and only for readers with the option. Elsewhere they are ordinary extension values. Still, don't use them for your own extensions when you use compression.

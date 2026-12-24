@@ -1,6 +1,5 @@
 ﻿using LsMsgPack;
 using MessagePack;
-using MessagePack.Resolvers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PolyType;
 using System;
@@ -80,15 +79,15 @@ namespace LsMsgPackInteropTests
     public void MessagePackCSharp_SameBytes()
     {
       LsMsgPackSerializer lt = new LsMsgPackSerializer(LsMsgPackPresets.MessagePackCSharp());
-      CollectionAssert.AreEqual(MessagePackSerializer.Serialize(Sample(), ContractlessStandardResolver.Options), lt.Serialize(Sample()));
+      CollectionAssert.AreEqual(MessagePackSerializer.Serialize(Sample(), MpcOptions.Contractless), lt.Serialize(Sample()));
     }
 
     [TestMethod]
     public void MessagePackCSharp_BothWays()
     {
       LsMsgPackSerializer lt = new LsMsgPackSerializer(LsMsgPackPresets.MessagePackCSharp());
-      AssertSame(Sample(), MessagePackSerializer.Deserialize<IopFieldModel>(lt.Serialize(Sample()), ContractlessStandardResolver.Options), "MessagePack-CSharp reads ours");
-      AssertSame(Sample(), lt.Deserialize<IopFieldModel>(MessagePackSerializer.Serialize(Sample(), ContractlessStandardResolver.Options)), "we read MessagePack-CSharp's");
+      AssertSame(Sample(), MessagePackSerializer.Deserialize<IopFieldModel>(lt.Serialize(Sample()), MpcOptions.Contractless), "MessagePack-CSharp reads ours");
+      AssertSame(Sample(), lt.Deserialize<IopFieldModel>(MessagePackSerializer.Serialize(Sample(), MpcOptions.Contractless)), "we read MessagePack-CSharp's");
     }
 
     [TestMethod]

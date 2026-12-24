@@ -41,10 +41,10 @@ Code written for another serializer keeps its choice without changes. These attr
 |---|---|---|
 | System.Text.Json | `[JsonConverter(typeof(JsonStringEnumConverter))]`, `JsonStringEnumConverter<T>` | `[JsonConverter(typeof(JsonNumberEnumConverter<T>))]` |
 | Json.NET | `[JsonConverter(typeof(StringEnumConverter))]` (or a class deriving from it) | |
-| MessagePack-CSharp | `[MessagePackFormatter(typeof(EnumAsStringFormatter<T>))]` | `[MessagePackFormatter(typeof(GenericEnumFormatter<T>))]` |
+| MessagePack-CSharp | `[MessagePackFormatter(typeof(EnumAsStringFormatterFactory<T>))]`, in version 3 `EnumAsStringFormatter<T>` | `[MessagePackFormatter(typeof(GenericEnumFormatter<T>))]` (version 3) |
 | MsgPack.Cli | `[MessagePackEnum]` (its default is by name), `SerializationMethod = EnumSerializationMethod.ByName`; on a member `[MessagePackEnumMember(SerializationMethod = EnumMemberSerializationMethod.ByName)]` | `ByUnderlyingValue` |
 
-They work on the enum and on a member, as `[MsgPackEnumFormat]` does. `[MsgPackEnumFormat]` wins when there are several. The arguments of Json.NET's converter (camelCase, naming strategies) aren't followed: names are written as declared, or as their custom names, or as `EnumNamingPolicy` converts them (below). Options that set this for every enum in another library (System.Text.Json's `JsonSerializerOptions.Converters`, MessagePack-CSharp's `DynamicEnumAsStringResolver`, Nerdbank.MessagePack's `SerializeEnumValuesByName`) are the `EnumFormat` option here.
+They work on the enum and on a member, as `[MsgPackEnumFormat]` does. `[MsgPackEnumFormat]` wins when there are several. The arguments of Json.NET's converter (camelCase, naming strategies) aren't followed: names are written as declared, or as their custom names, or as `EnumNamingPolicy` converts them (below). Options that set this for every enum in another library (System.Text.Json's `JsonSerializerOptions.Converters`, MessagePack-CSharp's `GenericEnumAsStringFormatterFactory`, Nerdbank.MessagePack's `SerializeEnumValuesByName`) are the `EnumFormat` option here.
 
 ## Names
 
@@ -70,4 +70,4 @@ A reader with the policy takes the converted names first, then the .NET names an
 - **Version 2 of the schema** (`SchemaVersion.Described`) describes an enum written by name as `string`, otherwise as its underlying integer kind.
 - **lsmsgpack-ts** follows the attributes and the options of `--options`. The const object of an enum written by name has the names (`Large: 'large'`), and a member by name of an enum written by number gets the union of its names (`'Open' | 'Closed'`). The `defineModels` kind is `string`. See [TypeScriptModels.md](TypeScriptModels.md).
 - **The TypeScript client** reads the strings as they are and writes them back as strings, which the server reads.
-- **MessagePack-CSharp** with `EnumAsStringFormatter<T>` or `DynamicEnumAsStringResolver` writes and reads the same bytes for named values (tested). It writes a value without a name as its number in text (`"7"`), which LsMsgPack reads. It doesn't read LsMsgPack's number for such a value. **Nerdbank.MessagePack** with `SerializeEnumValuesByName` writes the same bytes, custom names of `[EnumMemberShape]` included (tested).
+- **MessagePack-CSharp** with `EnumAsStringFormatterFactory<T>` or `GenericEnumAsStringFormatterFactory` writes and reads the same bytes for named values (tested). It writes a value without a name as its number in text (`"7"`), which LsMsgPack reads. It doesn't read LsMsgPack's number for such a value. **Nerdbank.MessagePack** with `SerializeEnumValuesByName` writes the same bytes, custom names of `[EnumMemberShape]` included (tested).

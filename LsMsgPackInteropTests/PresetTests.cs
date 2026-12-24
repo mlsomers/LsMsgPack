@@ -1,6 +1,5 @@
 using LsMsgPack;
 using MessagePack;
-using MessagePack.Resolvers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PolyType;
 using System;
@@ -40,7 +39,7 @@ namespace LsMsgPackInteropTests
     /// <summary>
     /// MessagePack-CSharp's own default for classes without attributes (no Guid or decimal formatters added).
     /// </summary>
-    private static readonly MessagePackSerializerOptions Contractless = ContractlessStandardResolver.Options;
+    private static readonly MessagePackSerializerOptions Contractless = MpcOptions.Contractless;
 
     private static readonly NB.MessagePackSerializer Nerdbank = new NB.MessagePackSerializer();
 

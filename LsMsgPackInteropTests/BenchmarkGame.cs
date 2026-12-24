@@ -2,7 +2,6 @@
 using LsMsgPackDebug;
 using LsMsgPackUnitTests;
 using MessagePack;
-using MessagePack.Resolvers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PolyType;
 using System;
@@ -469,9 +468,7 @@ namespace LsMsgPackInteropTests
 
     private static ICandidate[] CreateCandidates()
     {
-      Assert.IsNotNull(GeneratedMessagePackResolver.Instance.GetFormatter<WorldSnapshotK>(), "MessagePack-CSharp's source generator did not run");
-      Assert.IsNotNull(GeneratedMessagePackResolver.Instance.GetFormatter<WorldSnapshotN>(), "MessagePack-CSharp's source generator did not run");
-      MessagePackSerializerOptions mpGenerated = MessagePackSerializerOptions.Standard.WithResolver(CompositeResolver.Create(GeneratedMessagePackResolver.Instance, StandardResolver.Instance));
+      MessagePackSerializerOptions mpGenerated = MpcOptions.Generated(typeof(WorldSnapshotK), typeof(WorldSnapshotN));
 
       LsMsgPackOptions mpArrays = LsMsgPackPresets.MessagePackCSharp();
       mpArrays.ObjectLayout = ObjectLayout.Array;

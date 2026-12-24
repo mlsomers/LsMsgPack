@@ -101,9 +101,9 @@ namespace LsMsgPack.TypeResolving.Filters
         public static FilterIgnoredAttribute LikeDataContract { get; } = new FilterIgnoredAttribute(IgnoreAttributes.IgnoreDataMember, IgnoreAttributeLookup.OverriddenAll);
 
         /// <summary>
-        /// As MessagePack-CSharp: <c>[MessagePack.IgnoreMember]</c> and <c>[IgnoreDataMember]</c>, only on the property itself.
+        /// As MessagePack-CSharp: <c>[MessagePack.IgnoreMember]</c> and <c>[IgnoreDataMember]</c>, also on the properties it overrides (as its version 4).
         /// </summary>
-        public static FilterIgnoredAttribute LikeMessagePackCSharp { get; } = new FilterIgnoredAttribute(IgnoreAttributes.MessagePackCSharp | IgnoreAttributes.IgnoreDataMember, IgnoreAttributeLookup.Declared);
+        public static FilterIgnoredAttribute LikeMessagePackCSharp { get; } = new FilterIgnoredAttribute(IgnoreAttributes.MessagePackCSharp | IgnoreAttributes.IgnoreDataMember, IgnoreAttributeLookup.OverriddenAll);
 
         /// <summary>
         /// As Nerdbank.MessagePack: <c>[PolyType.PropertyShape(Ignore = true)]</c> and <c>[IgnoreDataMember]</c>, also on the properties it overrides (inherited attributes: not <c>[IgnoreDataMember]</c>).
