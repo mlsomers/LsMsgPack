@@ -1,6 +1,6 @@
 # TypeScript client `@lsmsgpack/client`
 
-npm, organization `lsmsgpack`; published by `Publish-LsMsgPackTsClient.cmd` outside the repository with the NuGet version `yyyy.M.d.build` as `yyyy.M.(d*100+build)` (e.g. 2026.10.2201). docs/TypeScriptClient.md. ESM, no runtime dependencies, TypeScript 5.9 (`tsc` to `dist/`), tests `test/*.test.mjs` (node:test, against `dist/`, `@msgpack/msgpack` only as a reference). Values follow System.Text.Json except `Date` and `Uint8Array`.
+npm, organization `lsmsgpack`; published by `Publish-LsMsgPackTsClient.cmd` outside the repository with the NuGet version `yyyy.M.d.build` as `yyyy.M.(d*100+build)` (e.g. 2026.10.2201). docs/TypeScriptClient.md. ESM, no runtime dependencies, TypeScript 7 (`tsc` to `dist/`), tests `test/*.test.mjs` (node:test, against `dist/`, `@msgpack/msgpack` only as a reference). Values follow System.Text.Json except `Date` and `Uint8Array`.
 
 ## Sources
 

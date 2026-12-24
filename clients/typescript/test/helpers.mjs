@@ -2,7 +2,6 @@
 import assert from 'node:assert';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { encode } from '../dist/index.js';
@@ -39,8 +38,8 @@ export async function generateModels(extraArgs = []) {
   const args = [generatorAssembly, '--assembly', serverAssembly, '--out', `${folder}models.ts`, '--import', '../../../dist/index.js', ...extraArgs];
   for (const root of roots) args.push('--root', root.includes('.') ? root : `LsMsgPackTsTestServer.${root}`);
   execFileSync(process.env.DOTNET || 'dotnet', args, { stdio: ['ignore', 'ignore', 'pipe'] });
-  const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
-  execFileSync(process.execPath, [tsc, '--strict', '--noImplicitOverride', '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', '--skipLibCheck',
+  const tsc = `${here}../node_modules/typescript/bin/tsc`; // not in the package's exports
+  execFileSync(process.execPath, [tsc, '--ignoreConfig', '--strict', '--noImplicitOverride', '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', '--skipLibCheck',
     `${folder}models.ts`, `${folder}models.schemas.ts`], { stdio: 'inherit' });
   // file URLs: on Windows import() reads an absolute path (d:\...) as a URL with the scheme d:
   return { ...(await import(pathToFileURL(`${folder}models.js`).href)), ...(await import(pathToFileURL(`${folder}models.schemas.js`).href)) };
