@@ -496,7 +496,7 @@ namespace LsMsgPack
         return null;
       if (!(Generated(type) is IGeneratedCollectionInterface)) // the source generator looked at it (its elements may have no other instantiations, see CollectionInfo)
       {
-        if (!CanBindDelegates)
+        if (!CanBindDelegates && !SharesCollection(type.GenericTypeArguments))
           return null;
         CollectionInfo info = CollectionInfo.Get(type);
         if (info.Attribute != null || info.ConcreteType == type || !(Reader(info.ConcreteType) is ICollectionContent))

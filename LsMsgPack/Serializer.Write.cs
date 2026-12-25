@@ -1440,7 +1440,7 @@ namespace LsMsgPack
 
       Type type = info.Type;
       Type definition = type.IsGenericType ? type.GetGenericTypeDefinition() : null;
-      if ((CanBindDelegates || Generated(type) != null) // without dynamic code only the instantiations of the generated code exist, not those of every runtime type
+      if ((CanBindDelegates || SharesCollections || Generated(type) != null) // without dynamic code only the instantiations of the generated code and the kept ones (KeepsCodeFor) exist, not those of every runtime type
         && (IsVector(type) || definition == typeof(List<>) || definition == typeof(HashSet<>) || definition == typeof(Dictionary<,>)))
       {
         object handler = _handlers.TryGetValue(type, out object found) ? found : _handlers.GetOrAdd(type, t => CreateHandler(t));

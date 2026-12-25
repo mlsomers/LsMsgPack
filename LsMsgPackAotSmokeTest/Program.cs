@@ -271,6 +271,55 @@ namespace LsMsgPackAotSmokeTest
     public override Parcel FromSurrogate(ParcelDto surrogate) { return new Parcel(surrogate.Code, surrogate.Weight); }
   }
 
+#if NO_GENERATOR
+  /// <summary>
+  /// Members with typed code without generated code, see ValueTypesProblem.
+  /// </summary>
+  public class Plain
+  {
+    public bool Flag { get; set; }
+    public byte Small { get; set; }
+    public short Short { get; set; }
+    public int Int { get; set; }
+    public long Long { get; set; }
+    public float Float { get; set; }
+    public double Double { get; set; }
+    public decimal Money { get; set; }
+    public Guid Id { get; set; }
+    public DateTime At { get; set; }
+    public DateTimeOffset Moment { get; set; }
+    public TimeSpan Term { get; set; }
+    public int? Maybe { get; set; }
+    public DateTime? MaybeAt { get; set; }
+    public decimal? Nothing { get; set; }
+    public InvoiceStatus Status { get; set; }
+    public Unit Unit { get; set; }
+    public List<int> Ints { get; set; }
+    public float[] Floats { get; set; }
+    public List<Guid> Ids { get; set; }
+    public Dictionary<string, int> Stock { get; set; }
+    public Dictionary<string, string> Tags { get; set; }
+  }
+
+  public class Enums
+  {
+    public InvoiceStatus Status { get; set; }
+    public Unit Unit { get; set; }
+    [System.ComponentModel.DefaultValue(InvoiceStatus.Sent)]
+    public InvoiceStatus Preset { get; set; } = InvoiceStatus.Sent;
+    [MsgPackEnumFormat(EnumFormat.Name)]
+    public InvoiceStatus Named { get; set; }
+    public InvoiceStatus? Maybe { get; set; }
+    public int Count { get; set; }
+  }
+
+  public sealed class IntAsText : LsMsgPack.Converters.MsgPackConverter<int, string>
+  {
+    public override string ToSurrogate(int value) { return value.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+    public override int FromSurrogate(string surrogate) { return int.Parse(surrogate, System.Globalization.CultureInfo.InvariantCulture); }
+  }
+#endif
+
   /// <summary>
   /// A member's own converter (on Invoice.Due): created from the member's attribute.
   /// </summary>
@@ -473,7 +522,7 @@ namespace LsMsgPackAotSmokeTest
 #if NO_GENERATOR
     /// <summary>
     /// NativeAOT without the source generator (LsMsgPackAotReflectionTest, its model kept by a descriptor): the runtime plans write and read what the JIT run wrote,
-    /// classes through the shared generic code, value types boxed. A class the application does not keep is refused, not written as an empty object.
+    /// classes and the usual value types through the shared generic code, other value types boxed. A class the application does not keep is refused, not written as an empty object.
     /// </summary>
     private static int CheckReflection(string path)
     {
@@ -501,6 +550,17 @@ namespace LsMsgPackAotSmokeTest
         if (problem != null)
           failures++;
       }
+      foreach ((string name, Func<LsMsgPackOptions> options) in OptionSets())
+      {
+        string values = ValueTypesProblem(Runtime(options()), name != "naming-policies" && name != "preserve"); // enums by name are written boxed; a table of the objects per call allocates
+        Console.WriteLine($"{name}, value types: {values ?? "OK"}");
+        if (values != null)
+          failures++;
+      }
+      string enums = EnumProblem();
+      Console.WriteLine($"enums as their numbers: {enums ?? "OK"}");
+      if (enums != null)
+        failures++;
       string trimmed = TrimmedProblem();
       Console.WriteLine($"a class the application does not keep: {trimmed ?? "OK"}");
       if (trimmed != null)
@@ -522,6 +582,79 @@ namespace LsMsgPackAotSmokeTest
     {
       ImmutableArray.CreateRange<int>(Array.Empty<int>());
       GC.KeepAlive(new List<long>(Array.Empty<long>()));
+    }
+
+    /// <summary>
+    /// The usual value types, enums and collections of them have typed code (Serializer.KeepsCodeFor): writing them into a stream that has the room allocates nothing, by reflection each value would be boxed.
+    /// </summary>
+    private static string ValueTypesProblem(LsMsgPackSerializer serializer, bool allocations)
+    {
+      Plain value = new Plain()
+      {
+        Flag = true, Small = 200, Short = -300, Int = 70000, Long = 1L << 40, Float = 1.5f, Double = 0.1, Money = 12.50m, Id = new Guid("8d3a6f0e-5b0c-4a53-9a43-0f6a4b1c2d3e"),
+        At = new DateTime(2026, 12, 25, 1, 2, 3, DateTimeKind.Utc), Moment = new DateTimeOffset(2026, 12, 25, 1, 2, 3, TimeSpan.FromHours(1)), Term = TimeSpan.FromMinutes(5),
+        Maybe = 5, MaybeAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), Status = InvoiceStatus.Paid, Unit = Unit.Kilogram,
+        Ints = new List<int>() { 1, 300, -70000 }, Floats = new[] { 1.5f, -2f }, Ids = new List<Guid>() { Guid.Empty, new Guid("8d3a6f0e-5b0c-4a53-9a43-0f6a4b1c2d3e") },
+        Stock = new Dictionary<string, int>() { { "a", 1 }, { "b", 70000 } }, Tags = new Dictionary<string, string>() { { "a", "x" }, { "b", null } }
+      };
+      byte[] bytes = serializer.Serialize(value);
+      Plain read = serializer.Deserialize<Plain>(bytes);
+      if (!serializer.Serialize(read).AsSpan().SequenceEqual(bytes))
+        return "the values read are written as other bytes";
+      if (!read.Flag || read.Small != 200 || read.Short != -300 || read.Int != 70000 || read.Long != 1L << 40 || read.Float != 1.5f || read.Double != 0.1 || read.Money != 12.50m || read.Id != value.Id || read.At != value.At
+        || read.Moment != value.Moment || read.Term != value.Term || read.Maybe != 5 || read.MaybeAt != value.MaybeAt || read.Nothing != null || read.Status != InvoiceStatus.Paid || read.Unit != Unit.Kilogram
+        || !read.Ints.SequenceEqual(value.Ints) || !read.Floats.SequenceEqual(value.Floats) || !read.Ids.SequenceEqual(value.Ids) || read.Stock["b"] != 70000 || read.Tags["a"] != "x" || read.Tags["b"] != null)
+        return "other values are read";
+      if (!allocations)
+        return null;
+      MemoryStream stream = new MemoryStream(4096);
+      long allocated = 0;
+      for (int t = 0; t < 4; t++) // warm up first (plans, contexts)
+      {
+        stream.SetLength(0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        serializer.Serialize(value, stream);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+      }
+      return allocated == 0 ? null : $"writing them allocated {allocated} bytes";
+    }
+
+    /// <summary>
+    /// Enum properties are read and set as their underlying type: what decides about the enum (its format, names, defaults, converters of the integer type) stays the enum's.
+    /// </summary>
+    private static string EnumProblem()
+    {
+      LsMsgPackOptions names() { return new LsMsgPackOptions() { UseIndexedSchema = false, ObjectLayout = ObjectLayout.Map }; }
+      LsMsgPackSerializer serializer = Runtime(names());
+      Enums Read(string member, object value) { return serializer.Deserialize<Enums>(serializer.Serialize(new Dictionary<string, object>() { { member, value } })); }
+
+      if (Read("Status", "Paid").Status != InvoiceStatus.Paid || Read("Status", "paid").Status != InvoiceStatus.Paid || Read("Unit", "Hour").Unit != Unit.Hour)
+        return "a name is not read";
+      if (Read("Status", null).Status != InvoiceStatus.Draft)
+        return "nil is not the default";
+      if (Read("Unit", 300).Unit != (Unit)44 || Read("Status", -1).Status != (InvoiceStatus)(-1))
+        return "a number out of range is read otherwise than with a JIT";
+      try
+      {
+        return "an unknown name is read as " + Read("Status", "no such name").Status;
+      }
+      catch (Exception ex) when (!(ex is NullReferenceException || ex is InvalidCastException))
+      {
+      }
+
+      Dictionary<string, object> written = serializer.Deserialize<Dictionary<string, object>>(serializer.Serialize(new Enums() { Preset = InvoiceStatus.Sent, Named = InvoiceStatus.Sent, Maybe = InvoiceStatus.Paid }));
+      if (written.Count != 2 || !Equals(written["Named"], "Sent") || Convert.ToInt32(written["Maybe"]) != 2) // Status and Unit are 0, Preset has its [DefaultValue]
+        return "written: " + string.Join(", ", written.Select(p => p.Key + "=" + p.Value));
+
+      LsMsgPackOptions options = names();
+      options.Converters = new LsMsgPack.Converters.MsgPackConverter[] { new IntAsText() };
+      serializer = Runtime(options);
+      byte[] converted = serializer.Serialize(new Enums() { Status = InvoiceStatus.Paid, Count = 7 });
+      written = serializer.Deserialize<Dictionary<string, object>>(converted);
+      if (!Equals(written["Count"], "7") || written["Status"] is string)
+        return "the converter of int applies to an enum";
+      Enums back = serializer.Deserialize<Enums>(converted);
+      return back.Count == 7 && back.Status == InvoiceStatus.Paid ? null : "the converter of int reads an enum";
     }
 
     private static string TrimmedProblem()

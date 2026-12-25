@@ -428,8 +428,8 @@
         off: yes('No compiling.', 'Invoices write ~1.6x and read ~1.3x the time.') },
       { id: 'generator', name: 'LsMsgPackContext', doc: 'SourceGenerator.md#measurements', kind: 'check', label: 'Source generator (a context class)', model: true,
         desc: 'Readers and writers generated at compile time.',
-        on: yes('Needed for speed under NativeAOT (writing 4x as fast as without it); no warm-up.', 'A partial class with an attribute per root type; on a JIT about as fast as the compiled code.'),
-        off: yes('Plain classes, nothing to add.', 'Under NativeAOT reflection only: writing slower than System.Text.Json.') }
+        on: yes('Faster under NativeAOT (writing 1.7x, reading 1.5x as fast as without it); no warm-up.', 'A partial class with an attribute per root type; on a JIT about as fast as the compiled code.'),
+        off: yes('Plain classes, nothing to add.', 'Under NativeAOT slower, and the app about 360 KB larger.') }
     ] }
   ];
 
@@ -496,7 +496,7 @@
       else if (!s.compiled) { wT *= 1.6; rT *= 1.3; mark(om); }
     } else {
       // SourceGenerator.md "Measurements": NativeAOT against System.Text.Json source generated under NativeAOT.
-      if (s.generator) { wT *= 1.44; } else { wT *= 5.9; rT *= 2.03; }
+      if (s.generator) { wT *= 1.44; } else { wT *= 2.4; rT *= 1.5; }
       mark(om);
       notes.push('NativeAOT: against System.Text.Json with its source generator, also under NativeAOT.');
     }

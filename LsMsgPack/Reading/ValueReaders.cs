@@ -790,6 +790,29 @@ namespace LsMsgPack.Reading
   }
 
   /// <summary>
+  /// An enum as its underlying integer type, where <see cref="EnumReader{TEnum}"/> has no code (NativeAOT without generated code, see PropWriter.SharesValueCode): any integer as EnumReader reads it,
+  /// anything else (names, other formats) through Core as the enum.
+  /// </summary>
+  internal sealed class EnumNumberReader<TNumber> : ValueReader<TNumber> where TNumber : struct
+  {
+    private readonly ConvertingReader _other;
+
+    internal EnumNumberReader(Type enumType)
+    {
+      _other = new ConvertingReader(enumType);
+    }
+
+    internal override TNumber Read(ReadContext c, FullPropertyInfo assignedTo)
+    {
+      if (c.R.TryReadInt64(out long value))
+        return EnumReader<TNumber>.FromBits(unchecked((ulong)value));
+      if (c.R.TryReadNil()) return default(TNumber);
+      object converted = _other.ReadBoxed(c, assignedTo);
+      return converted is null ? default(TNumber) : (TNumber)converted; // a boxed enum unboxes as its underlying type
+    }
+  }
+
+  /// <summary>
   /// The written and .NET names of an enum as UTF-8 bytes (made when the first name is read), compared in place: exact matches only, Core does the rest.
   /// </summary>
   internal static class EnumNameReading<TEnum> where TEnum : struct
@@ -1449,7 +1472,7 @@ namespace LsMsgPack.Reading
         if (wrapped is null || wrapped.Type != type)
         {
           if (!typeof(T).IsAssignableFrom(type) // Core refuses a type that is not assignable
-            || !(_serializer.CanBindDelegates || _serializer.Generated(type) != null) // without dynamic code a type the source generator did not describe has no reader
+            || !(_serializer.CanBindDelegates || Serializer.SharesCollections || _serializer.Generated(type) != null) // without dynamic code a type the source generator did not describe has no reader
             || !(_serializer.Reader(type) is ICollectionContent content))
             return Slow(c, start, assignedTo);
           _last = wrapped = new Wrapped(type, content);

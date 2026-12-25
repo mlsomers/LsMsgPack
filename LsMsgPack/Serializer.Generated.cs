@@ -6,6 +6,7 @@ using LsMsgPack.IO;
 using LsMsgPack.Reading;
 using LsMsgPack.Writing;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -277,6 +278,13 @@ namespace LsMsgPack
     [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(ListReader<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(ArrayHandler<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(ArrayReader<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(HashSetHandler<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(HashSetReader<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(DictionaryHandler<,>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(DictionaryReader<,>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(CollectionInterfaceReader<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(NullableHandler<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(NullableReader<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(ExtensionHandler<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors, typeof(ExtensionReader<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors, typeof(Creator<>))]
@@ -300,7 +308,138 @@ namespace LsMsgPack
       GC.KeepAlive(new PropWriter<object, object, NoFilter>(null, null, (MethodInfo)null));
       GC.KeepAlive(new PropWriter<object, object, DefaultValuesFilter>(null, null, (MethodInfo)null));
       GC.KeepAlive(new PropWriter<object, object, BoxedFilter>(null, null, (MethodInfo)null));
+      KeepCode<bool>(); // the types of KeepsCodeFor
+      KeepCode<byte>();
+      KeepCode<short>();
+      KeepCode<int>();
+      KeepCode<long>();
+      KeepCode<float>();
+      KeepCode<double>();
+      KeepCode<decimal>();
+      KeepCode<Guid>();
+      KeepCode<DateTime>();
+      KeepCode<DateTimeOffset>();
+      KeepCode<TimeSpan>();
+      KeepCollections<int>();
+      KeepCollections<long>();
+      KeepCollections<float>();
+      KeepCollections<double>();
+      KeepCollections<Guid>();
+      GC.KeepAlive(new DictionaryHandler<object, int>(null)); // SharesCollection
+      GC.KeepAlive(new DictionaryReader<object, int>(null));
 #endif
+    }
+
+#if NET8_0_OR_GREATER
+    /// <summary>
+    /// Never run, see <see cref="ReflectionInstantiations"/>: the code for properties of the value type and its nullable (of any class: object stands for all of them).
+    /// About 18 KB per type in the app, so only for the types models usually have; the others stay boxed, by reflection.
+    /// </summary>
+    private static void KeepCode<T>() where T : struct
+    {
+      GC.KeepAlive(new PropWriter<object, T, NoFilter>(null, null, (MethodInfo)null));
+      GC.KeepAlive(new PropWriter<object, T, DefaultValuesFilter>(null, null, (MethodInfo)null));
+      GC.KeepAlive(new PropWriter<object, T?, NoFilter>(null, null, (MethodInfo)null));
+      GC.KeepAlive(new PropWriter<object, T?, DefaultValuesFilter>(null, null, (MethodInfo)null));
+      GC.KeepAlive(new PropReader<object, T>(null, null, (MethodInfo)null));
+      GC.KeepAlive(new PropReader<object, T?>(null, null, (MethodInfo)null));
+      GC.KeepAlive(new NullableHandler<T>(null));
+      GC.KeepAlive(new NullableReader<T>(null));
+    }
+
+    /// <summary>
+    /// Never run: lists and arrays of the value type (<see cref="Instantiate"/> finds the code; other element types are written and read boxed).
+    /// </summary>
+    private static void KeepCollections<T>() where T : struct
+    {
+      GC.KeepAlive(new ListHandler<T>(null));
+      GC.KeepAlive(new ListReader<T>(null));
+      GC.KeepAlive(new ArrayHandler<T>(null));
+      GC.KeepAlive(new ArrayReader<T>(null));
+    }
+#endif
+
+    /// <summary>
+    /// The value types whose generic code <see cref="ReflectionInstantiations"/> keeps for NativeAOT (keep the two the same): asked before a type is made, not tried,
+    /// since other runtimes without dynamic code may fail only when the code runs.
+    /// </summary>
+    internal static bool KeepsCodeFor(Type type)
+    {
+      type = Nullable.GetUnderlyingType(type) ?? type;
+      if (type.IsEnum) // its type code is that of its underlying type
+        return false;
+      switch (Type.GetTypeCode(type))
+      {
+        case TypeCode.Boolean:
+        case TypeCode.Byte:
+        case TypeCode.Int16:
+        case TypeCode.Int32:
+        case TypeCode.Int64:
+        case TypeCode.Single:
+        case TypeCode.Double:
+        case TypeCode.Decimal:
+        case TypeCode.DateTime:
+          return true;
+        default:
+          return type == typeof(Guid) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan);
+      }
+    }
+
+    /// <summary>
+    /// Without dynamic code, collections may have typed handlers and readers all the same (<see cref="SharesCollection"/>). Only the net8.0 build, as PropWriter.SharesCode.
+    /// </summary>
+    internal static bool SharesCollections
+    {
+      get
+      {
+#if NET8_0_OR_GREATER
+        return MsgPackOptions.CompilePropertyAccessors;
+#else
+        return false;
+#endif
+      }
+    }
+
+    /// <summary>
+    /// Whether <see cref="ReflectionInstantiations"/> keeps the code of a set, dictionary or collection interface with these type arguments:
+    /// classes share it, a dictionary's values may also be int (counts; about 20 KB per type of value).
+    /// </summary>
+    private static bool SharesCollection(Type[] arguments)
+    {
+      if (!SharesCollections || arguments[0].IsValueType)
+        return false;
+      return arguments.Length == 1 || !arguments[1].IsValueType || arguments[1] == typeof(int);
+    }
+
+    /// <returns>The handler of an enum property read as its underlying type (PropWriter.SharesValueCode): its number; null when these options write the enum in another way</returns>
+    internal object EnumNumberHandler(FullPropertyInfo info, Type number)
+    {
+      if (_alwaysTypeId || info.MemberConverter != null || GetTypeInfo(info.DeclaredType).Kind != TypeKind.Enum || OwnEnumFormat(info, out EnumFormat unused))
+        return null;
+      switch (Type.GetTypeCode(number))
+      {
+        case TypeCode.Byte: return new ByteHandler();
+        case TypeCode.Int16: return new Int16Handler();
+        case TypeCode.Int32: return new Int32Handler();
+        case TypeCode.Int64: return new Int64Handler();
+        default: return null;
+      }
+    }
+
+    /// <returns>The reader of an enum property set as its underlying type (numbers and names, whatever these options write); null when a converter or extension reads it</returns>
+    internal ValueReader EnumNumberReader(FullPropertyInfo info, Type number)
+    {
+      TypeKind kind = GetTypeInfo(info.DeclaredType).Kind;
+      if (info.MemberConverter != null || (kind != TypeKind.Enum && kind != TypeKind.EnumName))
+        return null;
+      switch (Type.GetTypeCode(number))
+      {
+        case TypeCode.Byte: return new EnumNumberReader<byte>(info.DeclaredType);
+        case TypeCode.Int16: return new EnumNumberReader<short>(info.DeclaredType);
+        case TypeCode.Int32: return new EnumNumberReader<int>(info.DeclaredType);
+        case TypeCode.Int64: return new EnumNumberReader<long>(info.DeclaredType);
+        default: return null;
+      }
     }
 
     /// <summary>
@@ -326,7 +465,7 @@ namespace LsMsgPack
     }
 
     /// <summary>
-    /// A typed handler or reader of a set, dictionary or collection interface: created by its generated description, otherwise only where the runtime has dynamic code (<see cref="CanBindDelegates"/>).
+    /// A typed handler or reader of a set, dictionary or collection interface: created by its generated description, otherwise where the runtime has dynamic code (<see cref="CanBindDelegates"/>) or the shared code is kept (<see cref="SharesCollection"/>).
     /// </summary>
     /// <param name="handled">The type the handler or reader is for</param>
     /// <param name="definition">E.g. <c>typeof(DictionaryHandler&lt;,&gt;)</c></param>
@@ -343,7 +482,7 @@ namespace LsMsgPack
         if (instance != null)
           return instance;
       }
-      if (!CanBindDelegates)
+      if (!CanBindDelegates && !SharesCollection(definition == typeof(CollectionInterfaceReader<>) ? handled.GenericTypeArguments : arguments))
         return null;
       return CreateInstantiation(definition, arguments, new object[] { constructorArgument });
     }
