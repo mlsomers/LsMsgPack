@@ -50,6 +50,7 @@ namespace LsMsgPack.Reading
   {
     internal readonly Type Type;
     internal readonly CompiledReader.Member[] Members;
+    internal readonly Serializer Serializer;
 
     /// <summary>
     /// Maps keyed by names: the key of each property (its name with the header of a string, as the writers write it), null with the indexed schema.
@@ -80,8 +81,9 @@ namespace LsMsgPack.Reading
 
     /// <param name="atOnce">A layout is compiled when its first object is read, on the calling thread (<see cref="LsMsgPackOptions.CompileReadersAfter"/> 0), otherwise on the thread pool</param>
     /// <param name="names">Maps are keyed by names (also with <see cref="MsgPackOptions.PropertyNameCaseInsensitive"/>: the keys that are the names are read straight-line, the runtime's loop matches the others)</param>
-    internal CompiledReads(Type type, CompiledReader.Member[] members, PropReader[] props, bool atOnce, bool names)
+    internal CompiledReads(Serializer serializer, Type type, CompiledReader.Member[] members, PropReader[] props, bool atOnce, bool names)
     {
+      Serializer = serializer;
       Type = type;
       Members = members;
       if (names)
@@ -226,9 +228,9 @@ namespace LsMsgPack.Reading
     public void Compile(bool map)
     {
       if (map)
-        _map = _reads.Keys is null ? CompiledReader.Map<CompiledReadMap<T>>(_reads.Type, false, _reads.Members) : CompiledReader.Names<CompiledReadMap<T>>(_reads.Type, false, _reads.Members, _reads.Keys);
+        _map = _reads.Keys is null ? CompiledReader.Map<CompiledReadMap<T>>(_reads.Type, false, _reads.Members) : CompiledReader.Names<CompiledReadMap<T>>(_reads.Serializer, _reads.Type, false, _reads.Members, _reads.Keys);
       else
-        _positional = CompiledReader.Positional<CompiledReadPositional<T>>(_reads.Type, false, _reads.Members);
+        _positional = CompiledReader.Positional<CompiledReadPositional<T>>(_reads.Serializer, _reads.Type, false, _reads.Members);
       _reads.Compiled(map);
     }
 
@@ -299,9 +301,9 @@ namespace LsMsgPack.Reading
     public void Compile(bool map)
     {
       if (map)
-        _map = _reads.Keys is null ? CompiledReader.Map<CompiledRefReadMap<T>>(_reads.Type, true, _reads.Members) : CompiledReader.Names<CompiledRefReadMap<T>>(_reads.Type, true, _reads.Members, _reads.Keys);
+        _map = _reads.Keys is null ? CompiledReader.Map<CompiledRefReadMap<T>>(_reads.Type, true, _reads.Members) : CompiledReader.Names<CompiledRefReadMap<T>>(_reads.Serializer, _reads.Type, true, _reads.Members, _reads.Keys);
       else
-        _positional = CompiledReader.Positional<CompiledRefReadPositional<T>>(_reads.Type, true, _reads.Members);
+        _positional = CompiledReader.Positional<CompiledRefReadPositional<T>>(_reads.Serializer, _reads.Type, true, _reads.Members);
       _reads.Compiled(map);
     }
 
@@ -360,9 +362,9 @@ namespace LsMsgPack.Reading
     public void Compile(bool map)
     {
       if (map)
-        _map = _reads.Keys is null ? CompiledReader.Map<CompiledReadMap<ConstructorValues>>(_reads.Type, false, _reads.Members, _plan) : CompiledReader.Names<CompiledReadMap<ConstructorValues>>(_reads.Type, false, _reads.Members, _reads.Keys, _plan);
+        _map = _reads.Keys is null ? CompiledReader.Map<CompiledReadMap<ConstructorValues>>(_reads.Type, false, _reads.Members, _plan) : CompiledReader.Names<CompiledReadMap<ConstructorValues>>(_reads.Serializer, _reads.Type, false, _reads.Members, _reads.Keys, _plan);
       else
-        _positional = CompiledReader.Positional<CompiledReadArguments>(_reads.Type, false, _reads.Members, _plan);
+        _positional = CompiledReader.Positional<CompiledReadArguments>(_reads.Serializer, _reads.Type, false, _reads.Members, _plan);
       _reads.Compiled(map);
     }
 
@@ -424,6 +426,7 @@ namespace LsMsgPack.Reading
   /// maps with the schema 5.7 -> 5.3 ms, with names 6.8-6.9 -> 4.7 ms (a loop over the keys with the names compared inline: 6.7 ms; a call per key: 7.9 ms).</para>
   /// <para>A value is read here when it is in the format the reader of its type reads directly (the same calls as that reader makes), otherwise the property's reader reads it from where it starts:
   /// the same values, conversions and errors. Properties of other types (objects, collections...) and the ones without a setter this code can call are read by their readers.</para>
+  /// <para>Arrays and maps keyed by names have the position in a local (<see cref="MsgPackReadRun"/>), and read small objects of only numbers within the object that has them (<see cref="Nested"/>).</para>
   /// </summary>
   internal static class CompiledReader
   {
@@ -499,7 +502,144 @@ namespace LsMsgPack.Reading
       /// The value a nil of the array layout sets (<see cref="ArgumentReader.Nil"/>).
       /// </summary>
       internal object Nil;
+
+      /// <summary>
+      /// A small object of only numbers, read within the code of the object that has it (<see cref="NestedOf"/>); null for the others (<see cref="Kind"/> is None either way).
+      /// </summary>
+      internal Nested Nested;
     }
+
+    #region Objects of numbers within the object
+
+    /// <summary>
+    /// A struct or class of only numbers (and structs of those: a vector, a color, a box) that is read as part of the object that has it, without the calls to its property reader, reader, plan and code.
+    /// Whole or not at all: its values are read into locals, the object is made and set when all of them were in the formats the writers write, anything else (another number of items, a type id,
+    /// a nil, another key...) leaves it to the property's reader, from where the value starts.
+    /// </summary>
+    internal sealed class Nested
+    {
+      internal Type Type;
+      internal Member[] Members;
+      internal byte[][] Keys; // maps keyed by names, null with the indexed schema
+      internal ConstructorInfo Constructor; // null for a struct (its default)
+      internal NestedBinding Binding; // null without the indexed schema
+
+      /// <summary>
+      /// The levels of objects, 1 without objects within it.
+      /// </summary>
+      internal int Levels = 1;
+    }
+
+    /// <summary>
+    /// The indexed schema: whether the items of an array of the type are its properties in the order the compiled code reads them (as <see cref="CompiledReads.Limit"/> for the object that has it).
+    /// </summary>
+    internal sealed class NestedBinding
+    {
+      private readonly Serializer _serializer;
+      private readonly Type _type;
+      private readonly int _count;
+      private ReadPlan _plan; // made when a value is read: with CompileReadersAfter 0 it compiles its reader in its constructor
+      private CompiledReads _order;
+
+      internal NestedBinding(Serializer serializer, Type type, int count)
+      {
+        _serializer = serializer;
+        _type = type;
+        _count = count;
+      }
+
+      internal bool InOrder(ReadContext c)
+      {
+        CompiledReads order = _order;
+        if (order is null)
+        {
+          _plan = _serializer.GetReadPlan(_type);
+          Volatile.Write(ref _order, order = new CompiledReads(_serializer, _type, null, _plan.Props, false, false)); // only for its Limit; after the plan
+        }
+        if (!c.Schema)
+          return true;
+        PropReader[] bound = c.Bound.Binding(_plan);
+        return bound != null && order.Limit(bound, c) == _count;
+      }
+    }
+
+    private const int MaxNested = 4;
+
+    /// <summary>
+    /// The most items of an object read within another one: a header of one byte. Larger ones keep their own code (the calls are a small part of them, the code here is repeated for every property of the type).
+    /// </summary>
+    private const int MaxNestedItems = 15;
+
+    /// <param name="level">1 for a value of the object being read</param>
+    /// <returns>null when the property's reader reads the value</returns>
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = TrimReasons.Fallback)]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = TrimReasons.Fallback)]
+    private static Nested NestedOf(Serializer serializer, FullPropertyInfo info, int level)
+    {
+      Type type = Nullable.GetUnderlyingType(info.DeclaredType) ?? info.DeclaredType;
+      if ((!type.IsValueType && level > 1) || !serializer.ReadsPlainly(type, info)) // one class deep: classes can contain themselves
+        return null;
+      ConstructorInfo constructor = null;
+      if (!type.IsValueType && (constructor = type.GetConstructor(Type.EmptyTypes)) is null)
+        return null;
+
+      // From the properties, not from the type's plan: that compiles its reader when it is made with CompileReadersAfter 0, and a class can lead back to the one being compiled
+      FullPropertyInfo[] infos = FullPropertyInfo.GetSerializedProps(type, serializer.Options);
+      if (infos.Length == 0 || infos.Length > MaxNestedItems)
+        return null;
+      Nested nested = new Nested() { Type = type, Members = new Member[infos.Length], Constructor = constructor };
+      for (int t = 0; t < infos.Length; t++)
+      {
+        FullPropertyInfo item = infos[t];
+        if (item.IsComputed || item.MemberConverter != null || !CanSet(item.Member) || !item.Member.DeclaringType.IsAssignableFrom(type) || Population.Of(item, serializer.Options) != MemberPopulation.Replace)
+          return null;
+        GeneratedKind kind = serializer.ReadKind(item.DeclaredType);
+        Member member = new Member(item.Member, item.DeclaredType, kind, item.CustomAttributes.ContainsKey(nameof(DefaultValueAttribute)));
+        if (!IsNumber(kind))
+        {
+          if (kind != GeneratedKind.None || level == MaxNested || (member.Nested = NestedOf(serializer, item, level + 1)) is null)
+            return null;
+          nested.Levels = Math.Max(nested.Levels, member.Nested.Levels + 1);
+        }
+        nested.Members[t] = member;
+      }
+      if (serializer.Options._useIndexedSchema)
+        nested.Binding = new NestedBinding(serializer, type, infos.Length);
+      else
+      {
+        nested.Keys = new byte[infos.Length][];
+        for (int t = 0; t < infos.Length; t++)
+          nested.Keys[t] = Key(MsgPackOptions.StringEncoding.GetBytes(infos[t].WrittenName ?? infos[t].Name)); // PropReader.NameBytes
+      }
+      return nested;
+    }
+
+    /// <summary>
+    /// The kinds <see cref="MsgPackReadRun"/> reads.
+    /// </summary>
+    private static bool IsNumber(GeneratedKind kind)
+    {
+      switch (kind)
+      {
+        case GeneratedKind.Boolean:
+        case GeneratedKind.SByte:
+        case GeneratedKind.Int16:
+        case GeneratedKind.Int32:
+        case GeneratedKind.Int64:
+        case GeneratedKind.Byte:
+        case GeneratedKind.UInt16:
+        case GeneratedKind.UInt32:
+        case GeneratedKind.UInt64:
+        case GeneratedKind.Char:
+        case GeneratedKind.Single:
+        case GeneratedKind.Double:
+        case GeneratedKind.TimeSpan:
+        case GeneratedKind.Enum: return true;
+        default: return false;
+      }
+    }
+
+    #endregion
 
     /// <returns>The code for the plan's properties, with the reader of the options' layout compiled; null when this type is not compiled (nothing to gain: no property this code reads itself)</returns>
     /// <param name="props">The plan's readers (each has its position as <see cref="PropReader.CompiledId"/>)</param>
@@ -523,14 +663,16 @@ namespace LsMsgPack.Reading
         GeneratedKind kind = GeneratedKind.None;
         if (!info.IsComputed && CanSet(member) && member.DeclaringType.IsAssignableFrom(type) && info.MemberConverter is null && !(props[t] is PopulatePropReader)) // a member's own converter, a populated member: its PropReader
           kind = serializer.ReadKind(memberType);
-        any |= kind != GeneratedKind.None;
         members[t] = new Member(member, memberType, kind, info.CustomAttributes.ContainsKey(nameof(DefaultValueAttribute)));
+        if (kind == GeneratedKind.None && !info.IsComputed && CanSet(member) && member.DeclaringType.IsAssignableFrom(type) && !(props[t] is PopulatePropReader))
+          members[t].Nested = NestedOf(serializer, info, 1);
+        any |= kind != GeneratedKind.None || members[t].Nested != null;
       }
       if (!any)
         return null;
 
       bool names = !serializer.Options._useIndexedSchema;
-      CompiledReads reads = new CompiledReads(type, members, props, serializer.CompileReadersAfter == 0, names);
+      CompiledReads reads = new CompiledReads(serializer, type, members, props, serializer.CompileReadersAfter == 0, names);
       Type codeType = (type.IsValueType ? typeof(CompiledStructReader<>) : typeof(CompiledObjectReader<>)).MakeGenericType(type);
       GeneratedObjectCode code = (GeneratedObjectCode)Activator.CreateInstance(codeType, new object[] { reads });
       ((ICompiledReader)code).Compile(serializer.Options._objectLayout != ObjectLayout.Array);
@@ -594,6 +736,8 @@ namespace LsMsgPack.Reading
         member.Reader = reader;
         member.Property = info;
         member.Nil = argument.Nil;
+        if (kind == GeneratedKind.None)
+          member.Nested = NestedOf(serializer, info, 1);
         members[t] = member;
         any = true;
       }
@@ -601,7 +745,7 @@ namespace LsMsgPack.Reading
         return null;
 
       bool names = !serializer.Options._useIndexedSchema;
-      CompiledReads reads = new CompiledReads(type, members, props, serializer.CompileReadersAfter == 0, names);
+      CompiledReads reads = new CompiledReads(serializer, type, members, props, serializer.CompileReadersAfter == 0, names);
       CompiledValuesReader code = new CompiledValuesReader(reads, plan);
       code.Compile(serializer.Options._objectLayout != ObjectLayout.Array);
       return code;
@@ -715,24 +859,25 @@ namespace LsMsgPack.Reading
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
     /// <param name="withValues">The type is created by this constructor with values (<see cref="CreateWithValues"/>, a <see cref="CompiledReadArguments"/>: at the end the object is created
     /// when the array ends, otherwise the values go to the runtime's loop), null otherwise</param>
-    internal static TDelegate Positional<TDelegate>(Type type, bool byRef, Member[] members, ConstructorPlan withValues = null) where TDelegate : Delegate
+    internal static TDelegate Positional<TDelegate>(Serializer serializer, Type type, bool byRef, Member[] members, ConstructorPlan withValues = null) where TDelegate : Delegate
     {
-      Builder b = new Builder(type, byRef, members, withValues);
+      Builder b = new Builder(type, byRef, members, withValues, serializer);
       ParameterExpression props = Expression.Parameter(typeof(PropReader[]), "props");
       ParameterExpression items = Expression.Parameter(typeof(int), "items");
       LabelTarget done = Expression.Label("done");
 
       List<Expression> body = new List<Expression>();
       body.Add(Expression.Assign(b.R, Expression.Field(b.C, nameof(ReadContext.R))));
+      b.Start(body);
       if (b.Arguments)
         body.Add(b.InitArguments());
       for (int t = 0; t < members.Length; t++)
       {
         body.Add(Expression.IfThen(Expression.LessThanOrEqual(items, Expression.Constant(t)), Expression.Return(done)));
-        Expression prop = Expression.ArrayIndex(props, Expression.Constant(t));
-        body.Add(Expression.IfThenElse(b.TryReadNil(), b.Nil(t, prop), b.Value(t, prop, null)));
+        body.Add(b.RunItem(t, Expression.ArrayIndex(props, Expression.Constant(t))));
       }
       body.Add(Expression.Label(done));
+      body.Add(b.Store());
       if (!b.Arguments)
         return Expression.Lambda<TDelegate>(Expression.Block(typeof(void), b.Variables(), body), b.C, b.O, props, items, b.P).Compile();
       ParameterExpression finish = Expression.Parameter(typeof(bool), "finish");
@@ -833,23 +978,20 @@ namespace LsMsgPack.Reading
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = Reason)]
     /// <param name="withValues">The type is created by this constructor with values (<see cref="CreateWithValues"/>): created when the last entry is read here, otherwise the values go to the
     /// runtime's loop with the entries left. Null otherwise</param>
-    internal static TDelegate Names<TDelegate>(Type type, bool byRef, Member[] members, byte[][] keys, ConstructorPlan withValues = null) where TDelegate : Delegate
+    internal static TDelegate Names<TDelegate>(Serializer serializer, Type type, bool byRef, Member[] members, byte[][] keys, ConstructorPlan withValues = null) where TDelegate : Delegate
     {
-      Builder b = new Builder(type, byRef, members, withValues);
+      Builder b = new Builder(type, byRef, members, withValues, serializer);
       ParameterExpression plan = Expression.Parameter(typeof(ReadPlan), "plan");
       ParameterExpression bound = Expression.Parameter(typeof(PropReader[]), "bound");
       ParameterExpression count = Expression.Parameter(typeof(int), "count"); // counted down: the entries left
       ParameterExpression next = Expression.Variable(typeof(int), "next");
       LabelTarget end = Expression.Label(typeof(bool), "end");
       LabelTarget finish = Expression.Label("finish");
-      Expression position = Expression.Field(b.R, nameof(MsgPackReader.Pos));
       Expression props = Expression.Field(plan, nameof(ReadPlan.Props));
       MethodInfo entries = byRef
         ? typeof(CompiledReader).GetMethods(BindingFlags.Static | BindingFlags.NonPublic).First(m => m.Name == nameof(Entries) && m.IsGenericMethodDefinition && m.GetParameters().Length == 6).MakeGenericMethod(type)
         : EntriesMethod;
-      Expression allRead = b.Arguments ? (Expression)Expression.Goto(finish) : Expression.Return(end, Expression.Constant(true));
-      MethodInfo keyIs = typeof(GeneratedIO).GetMethod(nameof(GeneratedIO.KeyIs));
-      MethodInfo longKeyIs = typeof(GeneratedIO).GetMethod(nameof(GeneratedIO.LongKeyIs));
+      Expression allRead = Expression.Goto(finish);
 
       List<Expression> body = new List<Expression>();
       body.Add(Expression.Assign(b.R, Expression.Field(b.C, nameof(ReadContext.R))));
@@ -857,28 +999,23 @@ namespace LsMsgPack.Reading
         body.Add(b.InitArguments());
       body.Add(Expression.Assign(next, Expression.Constant(0)));
       body.Add(Expression.IfThen(Expression.Field(b.C, nameof(ReadContext.Schema)), Expression.Return(end, Expression.Call(entries, b.C, b.O, plan, bound, count, next)))); // not data this code is compiled for (nothing read: no values to hand over)
+      b.Start(body);
       for (int t = 0; t < members.Length; t++)
       {
-        byte[] key = keys[t];
-        Expression matches = key.Length <= 32
-          ? Expression.Call(keyIs, b.R, Expression.Constant(key.Length), Expression.Constant(Word(key, 0)), Expression.Constant(Word(key, 8)), Expression.Constant(Word(key, 16)), Expression.Constant(Word(key, key.Length - Math.Min(8, WordSize(key.Length)))))
-          : Expression.Call(longKeyIs, b.R, Expression.Constant(key));
         body.Add(Expression.IfThen(Expression.Equal(count, Expression.Constant(0)), allRead));
-        body.Add(Expression.IfThen(matches, Expression.Block(typeof(void),
-          Expression.AddAssign(position, Expression.Constant(key.Length)),
+        body.Add(Expression.IfThen(b.KeyIs(b.At, keys[t]), Expression.Block(typeof(void),
+          Expression.AddAssign(b.At, Expression.Constant(keys[t].Length)),
           Expression.PreDecrementAssign(count),
           Expression.Assign(next, Expression.Constant(t + 1)),
-          Expression.Block(typeof(void), b.Entry(t, Expression.ArrayIndex(props, Expression.Constant(t)))))));
+          Expression.Block(typeof(void), b.RunEntry(t, Expression.ArrayIndex(props, Expression.Constant(t)))))));
       }
+      body.Add(Expression.Label(finish));
+      body.Add(b.Store());
+      Expression others = Expression.Call(entries, b.C, b.O, plan, bound, count, next); // the entries left
+      body.Add(Expression.IfThen(Expression.NotEqual(count, Expression.Constant(0)), Expression.Return(end, b.Arguments ? Expression.Block(b.Spill(), others) : others)));
       if (b.Arguments)
-      {
-        body.Add(Expression.IfThen(Expression.NotEqual(count, Expression.Constant(0)), Expression.Return(end, Expression.Block(b.Spill(), Expression.Call(entries, b.C, b.O, plan, bound, count, next)))));
-        body.Add(Expression.Label(finish));
         body.Add(b.Construct());
-        body.Add(Expression.Label(end, Expression.Constant(true)));
-      }
-      else
-        body.Add(Expression.Label(end, Expression.OrElse(Expression.Equal(count, Expression.Constant(0)), Expression.Call(entries, b.C, b.O, plan, bound, count, next))));
+      body.Add(Expression.Label(end, Expression.Constant(true)));
 
       List<ParameterExpression> variables = b.Variables();
       variables.Add(next);
@@ -981,8 +1118,10 @@ namespace LsMsgPack.Reading
       /// </summary>
       private readonly ParameterExpression[] _arguments;
 
-      internal Builder(Type type, bool byRef, Member[] members, ConstructorPlan withValues = null)
+      /// <param name="serializer">For a reader with the position in a local (<see cref="Start"/>), null for the others</param>
+      internal Builder(Type type, bool byRef, Member[] members, ConstructorPlan withValues = null, Serializer serializer = null)
       {
+        _serializer = serializer;
         _type = type;
         _byRef = byRef;
         _members = members;
@@ -1025,6 +1164,14 @@ namespace LsMsgPack.Reading
       {
         List<ParameterExpression> variables = new List<ParameterExpression>(_values.Values);
         variables.Add(R);
+        if (_serializer != null)
+        {
+          variables.Add(_buffer);
+          variables.Add(At);
+          variables.Add(_end);
+          variables.Add(_next);
+          variables.AddRange(_nestedLocals.Values);
+        }
         if (_usesStart)
           variables.Add(_start);
         if (_plan != null)
@@ -1189,6 +1336,305 @@ namespace LsMsgPack.Reading
           return Expression.Call(ReadNilRefMethod.MakeGenericMethod(_type), prop, O);
         return Expression.Call(prop, ReadNilMethod, O);
       }
+
+      #region The position in a local
+
+      // The readers of arrays and of maps keyed by names have the buffer, the position and the end of the data in locals (MsgPackReadRun): a number is read without a call and a load and store of the
+      // reader's position. What reads through the reader (strings, other types, values in other formats) gets the position stored before and loads it after.
+
+      private readonly Serializer _serializer;
+      private readonly ParameterExpression _buffer = Expression.Variable(typeof(byte[]), "b");
+      private readonly ParameterExpression _end = Expression.Variable(typeof(int), "to");
+      private readonly ParameterExpression _next = Expression.Variable(typeof(int), "after"); // the position after the number read, -1 when it is another format
+      internal readonly ParameterExpression At = Expression.Variable(typeof(int), "at");
+      private readonly Dictionary<string, ParameterExpression> _nestedLocals = new Dictionary<string, ParameterExpression>();
+
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      internal void Start(List<Expression> body)
+      {
+        body.Add(Expression.Assign(_buffer, Expression.Field(R, nameof(MsgPackReader.Buf))));
+        body.Add(Load());
+        body.Add(Expression.Assign(_end, Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.EndOf)), R)));
+      }
+
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression Load()
+      {
+        return Expression.Assign(At, Expression.Field(R, nameof(MsgPackReader.Pos)));
+      }
+
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      internal Expression Store()
+      {
+        return Expression.Assign(Expression.Field(R, nameof(MsgPackReader.Pos)), At);
+      }
+
+      private Expression ThroughReader(Expression read)
+      {
+        return Expression.Block(typeof(void), Store(), read, Load());
+      }
+
+      private Expression IsNil()
+      {
+        return Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.IsNil)), _buffer, At, _end);
+      }
+
+      internal Expression KeyIs(Expression at, byte[] key)
+      {
+        return key.Length <= 32
+          ? Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.KeyIs)), _buffer, at, _end, Expression.Constant(key.Length), Expression.Constant(Word(key, 0)), Expression.Constant(Word(key, 8)), Expression.Constant(Word(key, 16)),
+            Expression.Constant(Word(key, key.Length - Math.Min(8, WordSize(key.Length)))))
+          : Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.LongKeyIs)), _buffer, at, _end, Expression.Constant(key));
+      }
+
+      /// <summary>
+      /// The item of an array: its value, or for a nil the value the writer leaves out.
+      /// </summary>
+      internal Expression RunItem(int position, Expression prop)
+      {
+        Member member = _members[position];
+        bool number = IsNumber(member.Kind);
+        if (!number && member.Nested is null)
+          return Expression.IfThenElse(IsNil(), Expression.Block(typeof(void), Expression.PreIncrementAssign(At), Nil(position, prop)), ThroughReader(Value(position, prop, null)));
+
+        Expression other = _plan != null
+          ? ThroughReader(Expression.IfThenElse(TryReadNil(), Nil(position, prop), Fallback(member, prop)))
+          : ByRuntime(nameof(GeneratedIO.Item), nameof(GeneratedIO.ItemByRef), prop);
+        if (!number)
+          return ReadNested(member, false, other);
+        if (member.HasDefaultValue)
+          return ReadNumber(member, At, other);
+        return Nullable.GetUnderlyingType(member.Type) is null ? ReadNumber(member, At, NilOr(member, other)) : NilOr(member, ReadNumber(member, At, other));
+      }
+
+      /// <summary>
+      /// The value of an entry of a map (<see cref="Entry"/>).
+      /// </summary>
+      internal Expression RunEntry(int position, Expression prop)
+      {
+        Member member = _members[position];
+        bool number = IsNumber(member.Kind);
+        if (!number && member.Nested is null)
+          return ThroughReader(Entry(position, prop));
+
+        Expression other = _plan != null
+          ? ThroughReader(number ? Expression.IfThenElse(TryReadNil(), Set(member, Expression.Default(member.Type)), Fallback(member, prop)) : Fallback(member, prop))
+          : ByRuntime(nameof(GeneratedIO.EntryValue), nameof(GeneratedIO.EntryValueByRef), prop);
+        if (!number)
+          return ReadNested(member, true, other);
+        return Nullable.GetUnderlyingType(member.Type) is null ? ReadNumber(member, At, other) : NilOr(member, ReadNumber(member, At, other));
+      }
+
+      /// <summary>
+      /// A nil sets the default of the type: the value the writer leaves out (without [DefaultValue]).
+      /// </summary>
+      private Expression NilOr(Member member, Expression read)
+      {
+        return Expression.IfThenElse(Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.Is)), _buffer, At, _end, Expression.Constant((byte)0xC0)),
+          Expression.Block(typeof(void), Expression.PreIncrementAssign(At), Set(member, Expression.Default(member.Type))), read);
+      }
+
+      [UnconditionalSuppressMessage("AOT", "IL3050", Justification = Reason)]
+      [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = Reason)]
+      private Expression ByRuntime(string method, string byRef, Expression prop)
+      {
+        MethodInfo read = typeof(GeneratedIO).GetMethod(_byRef ? byRef : method);
+        return Expression.Assign(At, Expression.Call(_byRef ? read.MakeGenericMethod(_type) : read, C, O, prop, At));
+      }
+
+      /// <summary>
+      /// A number at <paramref name="at"/>: set, and the position moved after it, when it is in a format of its type and in its range; otherwise <paramref name="other"/>.
+      /// </summary>
+      private Expression ReadNumber(Member member, ParameterExpression at, Expression other)
+      {
+        Expression read = Number(member, at, out Expression value);
+        return Expression.IfThenElse(read, Expression.Block(typeof(void), Expression.Assign(at, _next), Set(member, value)), other);
+      }
+
+      /// <returns>The test: reads the number and assigns the position after it to <see cref="_next"/></returns>
+      /// <param name="value">The value read, of the member's type (of the underlying one of a nullable)</param>
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression Number(Member member, ParameterExpression at, out Expression value)
+      {
+        Type type = Nullable.GetUnderlyingType(member.Type) ?? member.Type;
+        ParameterExpression v;
+        switch (member.Kind)
+        {
+          case GeneratedKind.Boolean:
+            value = v = Local(typeof(bool));
+            return ReadBy(nameof(MsgPackReadRun.Bool), at, v, false);
+          case GeneratedKind.Single:
+            value = v = Local(typeof(float));
+            return ReadBy(nameof(MsgPackReadRun.Single), at, v, true);
+          case GeneratedKind.Double:
+            value = v = Local(typeof(double));
+            return ReadBy(nameof(MsgPackReadRun.Double), at, v, true);
+          case GeneratedKind.UInt64:
+            value = v = Local(typeof(ulong));
+            return ReadBy(nameof(MsgPackReadRun.UInt64), at, v, true);
+        }
+
+        v = Local(typeof(long));
+        Expression read = ReadBy(nameof(MsgPackReadRun.Int64), at, v, true);
+        long min, max;
+        switch (member.Kind)
+        {
+          case GeneratedKind.Int64:
+            value = v;
+            return read;
+          case GeneratedKind.TimeSpan:
+            value = Expression.New(typeof(TimeSpan).GetConstructor(new Type[] { typeof(long) }), v);
+            return read;
+          case GeneratedKind.Enum: // values out of range wrap around (EnumReader)
+            value = Expression.Convert(Expression.Convert(v, Enum.GetUnderlyingType(type)), type);
+            return read;
+          case GeneratedKind.SByte: min = sbyte.MinValue; max = sbyte.MaxValue; break;
+          case GeneratedKind.Int16: min = short.MinValue; max = short.MaxValue; break;
+          case GeneratedKind.Int32: min = int.MinValue; max = int.MaxValue; break;
+          case GeneratedKind.Byte: min = byte.MinValue; max = byte.MaxValue; break;
+          case GeneratedKind.UInt16: min = ushort.MinValue; max = ushort.MaxValue; break;
+          case GeneratedKind.UInt32: min = uint.MinValue; max = uint.MaxValue; break;
+          case GeneratedKind.Char: min = char.MinValue; max = char.MaxValue; break;
+          default: throw new InvalidOperationException("Not a number: " + member.Kind);
+        }
+        value = Expression.Convert(v, type);
+        return Expression.AndAlso(read, Expression.AndAlso(Expression.GreaterThanOrEqual(v, Expression.Constant(min)), Expression.LessThanOrEqual(v, Expression.Constant(max)))); // out of range: the property's reader reports the overflow
+      }
+
+      private Expression ReadBy(string method, ParameterExpression at, ParameterExpression v, bool ordered)
+      {
+        MethodInfo read = typeof(MsgPackReadRun).GetMethod(method);
+        Expression call = ordered
+          ? Expression.Call(read, _buffer, at, _end, Expression.Constant(MsgPackWriter.LittleEndianFor(_serializer.Options)), v)
+          : Expression.Call(read, _buffer, at, _end, v);
+        return Expression.GreaterThanOrEqual(Expression.Assign(_next, call), Expression.Constant(0));
+      }
+
+      private ParameterExpression NestedLocal(string name, Type type)
+      {
+        name = type.FullName + " " + name;
+        if (!_nestedLocals.TryGetValue(name, out ParameterExpression local))
+          _nestedLocals.Add(name, local = Expression.Variable(type, "n"));
+        return local;
+      }
+
+      /// <summary>
+      /// An object read within this one (<see cref="Nested"/>): its values into locals, then what ObjectReader.Read does with it.
+      /// </summary>
+      /// <param name="other">Reads the value from where it starts when it is anything else than the writers write for the type</param>
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression ReadNested(Member member, bool map, Expression other)
+      {
+        Nested nested = member.Nested;
+        LabelTarget otherwise = Expression.Label("other");
+        LabelTarget done = Expression.Label("read");
+        ParameterExpression at = NestedLocal("at", typeof(int));
+        List<Expression> body = new List<Expression>();
+        // Before anything is read: MaxDepth (this object is counted in Depth), the readers of the objects within give the error
+        body.Add(Expression.IfThen(Expression.GreaterThan(Expression.Add(Expression.Field(C, nameof(ReadContext.Depth)), Expression.Constant(nested.Levels)), Expression.Property(R, nameof(MsgPackReader.MaxDepth))), Expression.Goto(otherwise)));
+        body.Add(Expression.Assign(at, At));
+        List<Expression> counts = new List<Expression>();
+        Expression value = ReadNested(body, nested, map, at, "", counts, otherwise);
+        if (_serializer.Options._maxObjects != int.MaxValue || _serializer.Options._maxItems != int.MaxValue) // the limits, in the order the objects' readers count them (which do it when they read the value after all)
+          for (int t = 0; t < counts.Count; t++)
+            body.Add(Expression.Call(R, nameof(MsgPackReader.CountNested), null, counts[t]));
+        body.Add(Expression.Assign(At, at));
+        body.Add(Set(member, value));
+        body.Add(Expression.Goto(done));
+        body.Add(Expression.Label(otherwise));
+        body.Add(other);
+        body.Add(Expression.Label(done));
+        return Expression.Block(typeof(void), body);
+      }
+
+      /// <param name="path">Where the object is in the one read here: its locals</param>
+      /// <param name="counts">The number of items of each object, in the order of the data</param>
+      /// <returns>The object: the local of a struct, or an expression that creates the class and sets its properties</returns>
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression ReadNested(List<Expression> body, Nested nested, bool map, ParameterExpression at, string path, List<Expression> counts, LabelTarget otherwise)
+      {
+        Member[] members = nested.Members;
+        bool isClass = nested.Constructor != null;
+        ParameterExpression entries = null, seen = null;
+        if (map)
+        {
+          entries = NestedLocal("entries" + path, typeof(int));
+          ParameterExpression left = NestedLocal("left" + path, typeof(int));
+          body.Add(Expression.Assign(entries, Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.ShortMap)), _buffer, at, _end)));
+          body.Add(Expression.IfThen(Expression.LessThan(entries, Expression.Constant(0)), Expression.Goto(otherwise)));
+          body.Add(Expression.Assign(left, entries));
+          counts.Add(entries);
+          entries = left;
+          if (isClass)
+            body.Add(Expression.Assign(seen = NestedLocal("seen" + path, typeof(int)), Expression.Constant(0)));
+        }
+        else
+        {
+          body.Add(Expression.IfThen(Expression.Not(Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.Is)), _buffer, at, _end, Expression.Constant((byte)(0x90 | members.Length)))), Expression.Goto(otherwise)));
+          if (nested.Binding != null)
+            body.Add(Expression.IfThen(Expression.Not(Expression.Call(Expression.Constant(nested.Binding), typeof(NestedBinding).GetMethod(nameof(NestedBinding.InOrder), BindingFlags.Instance | BindingFlags.NonPublic), C)), Expression.Goto(otherwise)));
+          counts.Add(Expression.Constant(members.Length));
+        }
+        body.Add(Expression.PreIncrementAssign(at));
+
+        // A struct is a local itself: what was set in it when the value is read again after all is lost
+        ParameterExpression result = isClass ? null : NestedLocal("value" + path, nested.Type);
+        if (!isClass)
+          body.Add(Expression.Assign(result, Expression.Default(nested.Type)));
+        Expression[] values = new Expression[members.Length];
+        for (int t = 0; t < members.Length; t++)
+        {
+          Member member = members[t];
+          List<Expression> read = new List<Expression>();
+          Expression value;
+          if (member.Nested != null)
+            value = ReadNested(read, member.Nested, map, at, path + "." + t, counts, otherwise);
+          else
+          {
+            read.Add(Number(member, at, out value));
+          }
+          if (value.Type != member.Type)
+            value = Expression.Convert(value, member.Type); // into a nullable
+          Expression to = isClass ? (Expression)NestedLocal("v" + path + "." + t, member.Type) : Expression.MakeMemberAccess(result, member.Info);
+          values[t] = to;
+          Expression all;
+          if (member.Nested != null)
+          {
+            read.Add(Expression.Assign(to, value));
+            all = Expression.Block(typeof(void), read);
+          }
+          else // the number, or a nil: null, or the default the writer left out (with [DefaultValue] the property's reader knows it)
+            all = Expression.IfThenElse(read[0], Expression.Block(typeof(void), Expression.Assign(at, _next), Expression.Assign(to, value)),
+              member.HasDefaultValue ? (Expression)Expression.Goto(otherwise)
+              : Expression.IfThenElse(Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.Is)), _buffer, at, _end, Expression.Constant((byte)0xC0)),
+                Expression.Block(typeof(void), Expression.PreIncrementAssign(at), Expression.Assign(to, Expression.Default(member.Type))), Expression.Goto(otherwise)));
+          if (seen != null)
+            all = Expression.Block(typeof(void), all, Expression.OrAssign(seen, Expression.Constant(1 << t)));
+          if (!map)
+          {
+            body.Add(all);
+            continue;
+          }
+          body.Add(Expression.IfThen(Expression.AndAlso(Expression.NotEqual(entries, Expression.Constant(0)), KeyIs(at, nested.Keys[t])),
+            Expression.Block(typeof(void), Expression.AddAssign(at, Expression.Constant(nested.Keys[t].Length)), Expression.PreDecrementAssign(entries), all)));
+        }
+        if (map) // other keys, or another order
+          body.Add(Expression.IfThen(Expression.NotEqual(entries, Expression.Constant(0)), Expression.Goto(otherwise)));
+        if (!isClass)
+          return result;
+
+        ParameterExpression made = NestedLocal("value" + path, nested.Type);
+        List<Expression> create = new List<Expression> { Expression.Assign(made, Expression.New(nested.Constructor)) };
+        for (int t = 0; t < members.Length; t++)
+        {
+          Expression set = Expression.Assign(Expression.MakeMemberAccess(made, members[t].Info), values[t]);
+          create.Add(seen is null ? set : Expression.IfThen(Expression.NotEqual(Expression.And(seen, Expression.Constant(1 << t)), Expression.Constant(0)), set)); // others keep what the constructor gave them
+        }
+        create.Add(made);
+        return Expression.Block(nested.Type, create);
+      }
+
+      #endregion
 
       private Expression Set(Member member, Expression value)
       {

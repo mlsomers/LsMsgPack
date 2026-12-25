@@ -122,7 +122,13 @@ namespace LsMsgPack.Generated
     /// <see cref="GeneratedObjectCode{T}.WriteUnrolled"/> and <see cref="GeneratedObjectCode{T}.WriteUnrolledMap"/> write numbers in the default encoding (compact integers, big-endian: <see cref="MsgPackRun"/>;
     /// version 7). With other options the runtime calls <see cref="GeneratedObjectCode{T}.Write"/>.
     /// </summary>
-    Runs = 4096
+    Runs = 4096,
+
+    /// <summary>
+    /// <see cref="GeneratedObjectCode{T}.ReadPositional"/> reads the positions that are <see cref="GeneratedObjectCode.UnrolledIds"/> straight-line (<see cref="GeneratedReadPlan.Limit"/>), and both
+    /// layouts read the objects of only numbers within the object (<see cref="GeneratedReadPlan.NestedItems"/>; version 8): the runtime makes a <see cref="GeneratedReadPlan"/> per type.
+    /// </summary>
+    ReadRuns = 8192
   }
 
   /// <summary>
@@ -708,11 +714,112 @@ namespace LsMsgPack.Generated
     /// </summary>
     public readonly bool DecimalString;
 
-    internal GeneratedReadPlan(byte decimalCode, bool guidString, bool decimalString)
+    /// <summary>
+    /// The byte order of the numbers in the data (<see cref="LsMsgPack.IO.MsgPackReadRun"/>).
+    /// </summary>
+    public readonly bool Little;
+
+    /// <summary>
+    /// The options limit the number of objects or items: an object read within the one that has it is counted (<see cref="MsgPackReader.CountNested"/>).
+    /// </summary>
+    public readonly bool Counted;
+
+    // Only in the plan of one type (GeneratedCapabilities.ReadRuns)
+    private readonly Serializer _serializer;
+    private readonly GeneratedObjectCode _code;
+    private readonly FullPropertyInfo[] _infos;
+    private readonly CompiledReads _order;
+    private readonly int _predicted;
+    private readonly NestedState[] _nested;
+
+    /// <summary>
+    /// How an object of only numbers at a position is read, decided when the first one is.
+    /// </summary>
+    private sealed class NestedState
+    {
+      internal bool Items;
+      internal bool Entries;
+      internal CompiledReader.NestedBinding Binding; // null without the indexed schema
+    }
+
+    internal GeneratedReadPlan(byte decimalCode, bool guidString, bool decimalString, bool little, bool counted)
     {
       DecimalCode = decimalCode;
       GuidString = guidString;
       DecimalString = decimalString;
+      Little = little;
+      Counted = counted;
+    }
+
+    /// <summary>
+    /// The plan of one type: its code reads arrays straight-line (<see cref="GeneratedCapabilities.ReadRuns"/>).
+    /// </summary>
+    /// <param name="props">The properties of the type's read plan</param>
+    /// <param name="predicted">How many of them are the first of <see cref="GeneratedObjectCode.UnrolledIds"/></param>
+    internal GeneratedReadPlan(GeneratedReadPlan options, Serializer serializer, Type type, GeneratedObjectCode code, PropReader[] props, FullPropertyInfo[] infos, int predicted)
+      : this(options.DecimalCode, options.GuidString, options.DecimalString, options.Little, options.Counted)
+    {
+      _serializer = serializer;
+      _code = code;
+      _infos = infos;
+      _order = new CompiledReads(serializer, type, null, props, false, false); // only for its Limit
+      _predicted = predicted;
+      _nested = new NestedState[props.Length];
+    }
+
+    /// <summary>
+    /// The number of values of an array the generated code reads straight-line: up to the first position that is not the property the generator predicted (another order, or a schema of a class with
+    /// other properties). The loop reads the ones after them.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int Limit(PropReader[] props, ReadContext c, int items)
+    {
+      return Math.Min(items, Math.Min(_predicted, _order.Limit(props, c)));
+    }
+
+    /// <summary>
+    /// Whether the generated code may read the value at the position, an object of only numbers, within this one (array layout): when these options read its type by the same context's code and nothing
+    /// else (<see cref="Serializer.ReadsPlainly"/>), its items are in the predicted order and it is not too deep (its reader gives the error).
+    /// </summary>
+    public bool NestedItems(int position, ReadContext c)
+    {
+      NestedState state = _nested[position] ?? FindNested(position);
+      return state.Items && c.Depth < c.R.MaxDepth && (state.Binding is null || state.Binding.InOrder(c));
+    }
+
+    /// <summary>
+    /// <see cref="NestedItems"/> for a map keyed by names.
+    /// </summary>
+    public bool NestedEntries(int position, ReadContext c)
+    {
+      return (_nested[position] ?? FindNested(position)).Entries && c.Depth < c.R.MaxDepth;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private NestedState FindNested(int position)
+    {
+      NestedState state = new NestedState();
+      FullPropertyInfo info = _infos[position];
+      Type type = info.DeclaredType;
+      if (Population.Of(info, _serializer.Options) == MemberPopulation.Replace && _serializer.ReadsPlainly(type, info))
+      {
+        ReadPlan plan = _serializer.GetReadPlan(type); // here, not in the constructor: a class can lead back to the one whose plan is made
+        GeneratedObjectCode code = plan?.Code;
+        if (code != null && (code.Capabilities & GeneratedCapabilities.ReadRuns) != 0 && code.GetType().DeclaringType == _code.GetType().DeclaringType) // of the same context: the code this one calls
+        {
+          PropReader[] props = plan.Props;
+          int[] unrolled = code.UnrolledIds;
+          bool all = props.Length == unrolled.Length;
+          for (int t = 0; all && t < unrolled.Length; t++)
+            all = props[t].GeneratedId == unrolled[t];
+          state.Items = all;
+          state.Entries = all && plan.NamesInOrder != null;
+          if (_serializer.Options._useIndexedSchema)
+            state.Binding = new CompiledReader.NestedBinding(_serializer, type, props.Length);
+        }
+      }
+      _nested[position] = state;
+      return state;
     }
   }
 
@@ -771,25 +878,7 @@ namespace LsMsgPack.Generated
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool KeyIs(MsgPackReader r, int length, ulong first, ulong second, ulong third, ulong last)
     {
-      byte[] buffer = r.Buf;
-      int pos = r.Pos;
-      int end = r.End;
-      if (end - pos < length || (uint)end > (uint)buffer.Length)
-        return false;
-      ref byte at = ref buffer[pos];
-      if (length >= 8)
-      {
-        if (Word64(ref at) != first || Word64(ref Unsafe.Add(ref at, length - 8)) != last)
-          return false;
-        if (length > 16 && Word64(ref Unsafe.Add(ref at, 8)) != second)
-          return false;
-        return length <= 24 || Word64(ref Unsafe.Add(ref at, 16)) == third;
-      }
-      if (length >= 4)
-        return Word32(ref at) == (uint)first && Word32(ref Unsafe.Add(ref at, length - 4)) == (uint)last;
-      if (length >= 2)
-        return Word16(ref at) == (ushort)first && Word16(ref Unsafe.Add(ref at, length - 2)) == (ushort)last;
-      return at == (byte)first;
+      return MsgPackReadRun.KeyIs(r.Buf, r.Pos, MsgPackReadRun.EndOf(r), length, first, second, third, last);
     }
 
     /// <summary>
@@ -797,29 +886,61 @@ namespace LsMsgPack.Generated
     /// </summary>
     public static bool LongKeyIs(MsgPackReader r, byte[] key)
     {
-      return r.End - r.Pos >= key.Length && new ReadOnlySpan<byte>(r.Buf, r.Pos, key.Length).SequenceEqual(key);
+      return MsgPackReadRun.LongKeyIs(r.Buf, r.Pos, MsgPackReadRun.EndOf(r), key);
     }
 
-    // Little-endian whatever the machine's order, so the generator's constants mean the same everywhere (the JIT drops the test)
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Word64(ref byte at)
+    /// <summary>
+    /// The item of an array at the reader's position, by the runtime's readers: a nil or a value in another format than the compiled code reads (ObjectReader.ReadPositional's loop).
+    /// </summary>
+    /// <returns>The position after it</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int Item(ReadContext c, object target, PropReader prop, int at)
     {
-      ulong word = Unsafe.ReadUnaligned<ulong>(ref at);
-      return BitConverter.IsLittleEndian ? word : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(word);
+      MsgPackReader r = c.R;
+      r.Pos = at;
+      if (r.TryReadNil())
+        prop.ReadNil(target);
+      else
+        prop.Read(c, target);
+      return r.Pos;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint Word32(ref byte at)
+    /// <summary>
+    /// <see cref="Item(ReadContext, object, PropReader, int)"/> for a struct by reference.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int ItemByRef<T>(ReadContext c, ref T target, PropReader prop, int at)
     {
-      uint word = Unsafe.ReadUnaligned<uint>(ref at);
-      return BitConverter.IsLittleEndian ? word : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(word);
+      MsgPackReader r = c.R;
+      r.Pos = at;
+      if (r.TryReadNil())
+        ReadNil(prop, ref target);
+      else
+        Read(prop, c, ref target);
+      return r.Pos;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ushort Word16(ref byte at)
+    /// <summary>
+    /// The value of a map entry at the reader's position, by the property's reader (also a nil).
+    /// </summary>
+    /// <returns>The position after it</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int EntryValue(ReadContext c, object target, PropReader prop, int at)
     {
-      ushort word = Unsafe.ReadUnaligned<ushort>(ref at);
-      return BitConverter.IsLittleEndian ? word : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(word);
+      c.R.Pos = at;
+      prop.Read(c, target);
+      return c.R.Pos;
+    }
+
+    /// <summary>
+    /// <see cref="EntryValue(ReadContext, object, PropReader, int)"/> for a struct by reference.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int EntryValueByRef<T>(ReadContext c, ref T target, PropReader prop, int at)
+    {
+      c.R.Pos = at;
+      Read(prop, c, ref target);
+      return c.R.Pos;
     }
 
     /// <summary>

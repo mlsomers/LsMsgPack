@@ -2,6 +2,7 @@
 using LsMsgPack.Compression;
 using LsMsgPack.Converters;
 using LsMsgPack.Meta;
+using LsMsgPack.TypeResolving.Attributes;
 using LsMsgPack.TypeResolving.Types;
 using LsMsgPack.Extensions;
 using LsMsgPack.Generated;
@@ -578,6 +579,27 @@ namespace LsMsgPack
       {
         return new ConvertingReader(converter.ConvertedType); // Core converts the surrogate and applies the converter
       }
+    }
+
+    /// <summary>
+    /// A value of the type is read by its plan and nothing else (its reader is an <see cref="ObjectReader{T}"/>: no converter, no references), and a new object is only its parameterless constructor
+    /// (or a struct's default), without callbacks: the compiled reader of the object that has it may read it itself.
+    /// </summary>
+    /// <param name="type">The property's type (the underlying one of a nullable)</param>
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = TrimReasons.Fallback)]
+    internal bool ReadsPlainly(Type type, FullPropertyInfo info)
+    {
+      if (type.IsPrimitive || type.IsAbstract || type.IsArray || type == typeof(object) || type.ContainsGenericParameters || info.MemberConverter != null || Options._objectCreation == ObjectCreation.Uninitialized
+        || info.CustomAttributes.ContainsKey(nameof(SerializeEnumerableAttribute)) || GetTypeInfo(type).Kind != TypeKind.Complex)
+        return false;
+      ObjectConstructor constructor = ObjectConstructor.Of(type);
+      if (constructor.CreatesWith(Options._objectCreation) || (constructor.Callbacks != null && constructor.Callbacks.Deserializes))
+        return false;
+      if (type.IsValueType && (type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null) != null || !StructPlans(type)))
+        return false;
+      SerializationRules.ThrowIfUnsupportedFrameworkType(type); // as its plan
+      Type reader = Reader(type).GetType();
+      return reader.IsGenericType && reader.GetGenericTypeDefinition() == typeof(ObjectReader<>);
     }
 
     /// <returns>null when the type is not an object with properties that can be created</returns>

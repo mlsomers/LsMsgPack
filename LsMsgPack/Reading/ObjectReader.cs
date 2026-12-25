@@ -753,6 +753,8 @@ namespace LsMsgPack.Reading
         Positional = (code.Capabilities & positional) == positional;
         for (int t = 0; t < infos.Length; t++)
           Props[t].GeneratedId = Props[t] is PopulatePropReader ? -1 : serializer.ReadMember(code, infos[t]); // the generated code would assign a new instance
+        if ((code.Capabilities & GeneratedCapabilities.ReadRuns) != 0)
+          GeneratedRead = new GeneratedReadPlan(GeneratedRead, serializer, type, code, Props, infos, serializer.PredictedPositions(code, infos));
         if (map && serializer.InUnrolledOrder(code, infos)) // also ignoring case: only keys that are the names are read straight-line, the loop matches the others (FindOrMatchIgnoringCase)
           NamesInOrder = Props;
       }

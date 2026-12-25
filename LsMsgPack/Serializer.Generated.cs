@@ -123,6 +123,18 @@ namespace LsMsgPack
     }
 
     /// <summary>
+    /// How many of the first properties of a read plan are the first of the generated code's <see cref="GeneratedObjectCode.UnrolledIds"/> (its ReadPositional reads those straight-line).
+    /// </summary>
+    internal int PredictedPositions(GeneratedObjectCode code, FullPropertyInfo[] infos)
+    {
+      int[] unrolled = code.UnrolledIds;
+      int count = 0;
+      while (count < infos.Length && count < unrolled.Length && FindMember(code, infos[count]) == unrolled[count])
+        count++;
+      return count;
+    }
+
+    /// <summary>
     /// How a reader compiled at runtime (CompiledReader) reads values of the type itself: the kind the generated code has for it, when these options read it that way
     /// (<see cref="Fits"/>, with <see cref="GeneratedCapabilities.ReadFormats"/>); None for the types the runtime's readers read.
     /// </summary>
@@ -207,7 +219,8 @@ namespace LsMsgPack
     {
       get
       {
-        return _generatedReadPlan ?? (_generatedReadPlan = new GeneratedReadPlan(DecimalCode(), GetTypeInfo(typeof(Guid)).Kind == TypeKind.GuidString, GetTypeInfo(typeof(decimal)).Kind == TypeKind.DecimalString));
+        return _generatedReadPlan ?? (_generatedReadPlan = new GeneratedReadPlan(DecimalCode(), GetTypeInfo(typeof(Guid)).Kind == TypeKind.GuidString, GetTypeInfo(typeof(decimal)).Kind == TypeKind.DecimalString,
+          MsgPackWriter.LittleEndianFor(Options), Options._maxObjects != int.MaxValue || Options._maxItems != int.MaxValue));
       }
     }
 

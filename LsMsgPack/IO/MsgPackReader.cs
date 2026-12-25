@@ -102,7 +102,7 @@ namespace LsMsgPack.IO
       _itemsLeft = _maxItems;
     }
 
-    internal int MaxDepth { get { return _maxDepth; } }
+    public int MaxDepth { get { return _maxDepth; } }
 
     /// <summary>
     /// The context of the call this reader reads for (LsMsgPack's calls; null for other readers): a reference read by <see cref="ReadPlain"/> is resolved by its call.
@@ -185,6 +185,15 @@ namespace LsMsgPack.IO
       if (((long)--_objectsLeft | (_itemsLeft -= count)) < 0)
         throw OverLimit();
       return (int)count;
+    }
+
+    /// <summary>
+    /// An array or map read by the compiled code within the object that has it (its items were read already): counted for the limits as <see cref="Count"/> does.
+    /// </summary>
+    public void CountNested(int count)
+    {
+      if (((long)--_objectsLeft | (_itemsLeft -= count)) < 0)
+        throw OverLimit();
     }
 
     private MsgPackException TooMany(long count) // apart: Count is inlined into the readers of arrays and maps
