@@ -2,6 +2,8 @@
 // The schema-aware reader (decoder.ts) derives from it: array() and map() are the places it hooks into.
 
 import { EndOfDataError, EscapeError, MsgPackError } from './errors.js';
+import { generateRow, RepeatsToGenerate, rowOf } from './rows.js';
+import type { Row } from './rows.js';
 import { DecimalMode, decodeDecimal, nativeDate } from './values.js';
 
 /** An extension type the reader does not know (as LsMsgPack's MsgPackExtension). */
@@ -26,6 +28,8 @@ export class MsgPackReader {
   protected depth = 0;
   protected readonly maxDepth: number;
   protected readonly decimal: DecimalMode;
+  /** Maps whose keys repeat are read by generated code (DecodeOptions.generateCode, set by the decoder). */
+  protected generateCode = false;
 
   constructor(bytes: Uint8Array, options?: ReaderOptions, pos = 0) {
     this.bytes = bytes;
@@ -205,28 +209,84 @@ export class MsgPackReader {
   protected map(n: number): unknown {
     this.count(n);
     this.enter();
-    const result: Record<string, unknown> = {};
-    for (let t = 0; t < n; t++) {
-      const key = this.key();
-      const name = typeof key === 'string' ? key : String(key);
-      if (name === '__proto__') Object.defineProperty(result, name, { value: this.value(), writable: true, enumerable: true, configurable: true }); // an own property, as JSON.parse makes it
-      else result[name] = this.value();
+    let result: Record<string, unknown>;
+    const first = this.generateCode && n > 1 ? this.keyOf() : undefined;
+    if (first === undefined) this.entries((result = {}), 0, n, undefined);
+    else {
+      const row = first.rows === undefined ? undefined : rowOf(first.rows, n);
+      if (row !== undefined) result = row.read(this);
+      else {
+        result = {};
+        this.set(result, first.text);
+        if (this.entries(result, 1, n, first) && ++first.repeats >= RepeatsToGenerate) generateRow(first, n);
+      }
     }
     this.depth--;
     return result;
   }
 
-  /** A map key: a fixstr through the key cache, anything else as a value. */
-  protected key(): unknown {
-    const bytes = this.bytes, p = this.pos, b = bytes[p];
-    if (b > 0xa0 && b <= 0xbf) {
-      const length = b & 0x1f;
-      if (p + 1 + length <= bytes.length) {
-        this.pos = p + 1;
-        return cachedKey(this, bytes, p + 1, length);
+  /** Reads the value of a key into the object. */
+  private set(o: Record<string, unknown>, name: string): void {
+    if (name === '__proto__') Object.defineProperty(o, name, { value: this.value(), writable: true, enumerable: true, configurable: true }); // an own property, as JSON.parse makes it
+    else o[name] = this.value();
+  }
+
+  /**
+   * Reads the entries from..n of a map into the object (internal: also what a generated row reader falls back to).
+   * @param last the key before them
+   * @returns whether every key was the one that followed the key before it the last time
+   */
+  entries(o: Record<string, unknown>, from: number, n: number, last: Key | undefined): boolean {
+    let repeated = true;
+    for (let t = from; t < n; t++) {
+      const next = last === undefined ? undefined : last.next;
+      if (next !== undefined && this.isNext(next)) { // the bytes are compared, not hashed
+        last = next;
+        this.set(o, next.text);
+        continue;
+      }
+      repeated = false;
+      const key = this.keyOf();
+      if (last !== undefined) last.next = key;
+      last = key;
+      if (key !== undefined) this.set(o, key.text);
+      else {
+        const name = this.value();
+        this.set(o, typeof name === 'string' ? name : String(name));
       }
     }
-    return this.value();
+    return repeated;
+  }
+
+  /** A map key: a fixstr through the key cache, anything else as a value. */
+  protected key(): unknown {
+    const key = this.keyOf();
+    return key === undefined ? this.value() : key.text;
+  }
+
+  /** The next value is this key (then it is read). */
+  private isNext(key: Key): boolean {
+    const bytes = this.bytes, p = this.pos, known = key.bytes, length = known.length;
+    for (let t = 0; t < length; t++) if (known[t] !== bytes[p + t]) return false; // undefined beyond the end
+    this.pos = p + length;
+    return true;
+  }
+
+  /** A fixstr key of 1 to 31 bytes from the key cache, undefined for anything else (nothing is read). */
+  private keyOf(): Key | undefined {
+    const bytes = this.bytes, p = this.pos, b = bytes[p];
+    if (b <= 0xa0 || b > 0xbf) return undefined;
+    const end = p + 1 + (b & 0x1f);
+    if (end > bytes.length) return undefined;
+    let h = 0x811c9dc5; // FNV-1a
+    for (let t = p; t < end; t++) h = Math.imul(h ^ bytes[t], 0x01000193);
+    const slot = (h ^ (h >>> 16)) & (KeySlots - 1);
+    let key = keys[slot];
+    if (key !== undefined && key.bytes.length === end - p && this.isNext(key)) return key;
+    this.pos = p + 1;
+    key = { bytes: bytes.slice(p, end), text: this.str(end - p - 1), next: undefined, repeats: 0, rows: undefined };
+    keys[slot] = key;
+    return key;
   }
 
   protected ext(type: number, length: number): unknown {
@@ -299,26 +359,18 @@ for (const [b, n] of [[0xc4, 2], [0xc5, 3], [0xc6, 5], [0xc7, 2], [0xc8, 3], [0x
 // The keys of maps read by name repeat (the property names of every object): the same bytes give the same string instance, which V8 has hashed and internalized
 // when it was first used as a property name, so setting the property does not hash new text again (decodePlain of 100 invoices with names: 3.4 -> 1.6 ms).
 const KeySlots = 1024; // a power of two
-const keyBytes: (Uint8Array | undefined)[] = new Array(KeySlots);
-const keyStrings: string[] = new Array(KeySlots);
+const keys: (Key | undefined)[] = new Array(KeySlots);
 
-function cachedKey(reader: MsgPackReader, bytes: Uint8Array, start: number, length: number): string {
-  let h = 0x811c9dc5; // FNV-1a
-  for (let t = start; t < start + length; t++) h = Math.imul(h ^ bytes[t], 0x01000193);
-  const slot = (h ^ (h >>> 16)) & (KeySlots - 1);
-  const known = keyBytes[slot];
-  if (known !== undefined && known.length === length) {
-    let t = 0;
-    while (t < length && known[t] === bytes[start + t]) t++;
-    if (t === length) {
-      reader.pos = start + length;
-      return keyStrings[slot];
-    }
-  }
-  const key = reader.str(length);
-  keyBytes[slot] = bytes.slice(start, start + length);
-  keyStrings[slot] = key;
-  return key;
+export interface Key {
+  /** With the header. */
+  readonly bytes: Uint8Array;
+  readonly text: string;
+  /** The key that followed it last: the maps of a list mostly have the same keys, then only the bytes are compared. */
+  next: Key | undefined;
+  /** As the first key of a map: how often the maps starting with it had the keys of the one before, since code was generated last. */
+  repeats: number;
+  /** As the first key of a map: the generated readers of such maps. */
+  rows: Row[] | undefined;
 }
 
 // Short string values repeat within a payload and between payloads (descriptions, codes, names, cities): the same ASCII bytes give the same string instance.
@@ -346,13 +398,39 @@ function shortString(bytes: Uint8Array, start: number, length: number): string {
   const codes = codesOfLength[length];
   for (let i = 0; i < length; i++) {
     const c = bytes[start + i];
-    if (c > 127) return textDecoder.decode(bytes.subarray(start, end)); // not cached: the compare is by codes
+    if (c > 127) return shortText(bytes, start, end); // not cached: the compare is by codes
     codes[i] = c;
   }
   const s = String.fromCharCode.apply(null, codes);
   stringHashes[slot] = h;
   strings[slot] = s;
   return s;
+}
+
+/**
+ * A string of up to 32 bytes with other characters than ASCII: sequences of 2 bytes, and of 3 without the ones that need more checks (E0, ED, EF: overlong forms, surrogates, a
+ * byte order mark), in place; anything else, also what is not valid, by the TextDecoder (a call into the runtime and a view of the bytes, more than a short string costs).
+ */
+function shortText(bytes: Uint8Array, start: number, end: number): string {
+  let units = 0;
+  for (let t = start; t < end; t++) if ((bytes[t] & 0xc0) !== 0x80) units++;
+  const codes = codesOfLength[units];
+  let p = start;
+  for (let i = 0; i < units; i++) {
+    const c = p < end ? bytes[p] : 0xff;
+    if (c < 0x80) {
+      codes[i] = c;
+      p++;
+    } else if (c >= 0xc2 && c <= 0xdf && p + 1 < end && (bytes[p + 1] & 0xc0) === 0x80) {
+      codes[i] = ((c & 0x1f) << 6) | (bytes[p + 1] & 0x3f);
+      p += 2;
+    } else if (c > 0xe0 && c < 0xef && c !== 0xed && p + 2 < end && (bytes[p + 1] & 0xc0) === 0x80 && (bytes[p + 2] & 0xc0) === 0x80) {
+      codes[i] = ((c & 0x0f) << 12) | ((bytes[p + 1] & 0x3f) << 6) | (bytes[p + 2] & 0x3f);
+      p += 3;
+    } else return textDecoder.decode(bytes.subarray(start, end));
+  }
+  if (p !== end) return textDecoder.decode(bytes.subarray(start, end)); // more continuation bytes than the characters have
+  return String.fromCharCode.apply(null, codes);
 }
 
 /** Extension type -2: a big-endian two's complement integer. */

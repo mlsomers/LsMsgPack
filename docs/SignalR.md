@@ -167,18 +167,18 @@ Writing allocates nothing; the values are read in place from the received bytes.
 
 | Node 22 | Bytes | Write | Read |
 |---|---|---|---|
-| `@lsmsgpack/client/signalr` | 147 | 1.21 µs | 1.70 µs |
-| "lsmsgpack" as the server writes it | 156 | | 1.78 µs |
-| "lsmsgpack-indexed" as the server writes it | 251 | | 2.37 µs |
-| `@microsoft/signalr-protocol-msgpack` | 147 | 3.38 µs | 2.49 µs |
-| JSON protocol | 254 | 2.45 µs | 1.56 µs |
-| 50 messages: `@lsmsgpack/client/signalr` | 6,772 | 38 µs | 55 µs |
-| 50 messages: "lsmsgpack" as the server writes it | 7,214 | | 60 µs |
-| 50 messages: "lsmsgpack-indexed" as the server writes it | 4,130 | | 37 µs |
-| 50 messages: `@microsoft/signalr-protocol-msgpack` | 6,764 | 90 µs | 72 µs |
-| 50 messages: JSON protocol | 9,382 | 79 µs | 41 µs |
+| `@lsmsgpack/client/signalr` | 147 | 1.53 µs | 1.65 µs |
+| "lsmsgpack" as the server writes it | 156 | | 1.77 µs |
+| "lsmsgpack-indexed" as the server writes it | 251 | | 2.85 µs |
+| `@microsoft/signalr-protocol-msgpack` | 147 | 4.58 µs | 3.35 µs |
+| JSON protocol | 254 | 2.58 µs | 1.81 µs |
+| 50 messages: `@lsmsgpack/client/signalr` | 6,772 | 40 µs | 42 µs |
+| 50 messages: "lsmsgpack" as the server writes it | 7,214 | | 48 µs |
+| 50 messages: "lsmsgpack-indexed" as the server writes it | 4,130 | | 43 µs |
+| 50 messages: `@microsoft/signalr-protocol-msgpack` | 6,764 | 106 µs | 93 µs |
+| 50 messages: JSON protocol | 9,382 | 91 µs | 47 µs |
 
-In JavaScript the JSON protocol reads large messages faster than plain MsgPack: `JSON.parse` is native code. With "lsmsgpack-indexed" the client reads the objects with code made once per schema and is faster than JSON for the list. The client writes plain values with every name, so its writes are the same for both names. Measured by `clients/typescript/bench/signalr.mjs` (the rows "as the server writes it" need the test server built).
+The client reads lists about as fast as the JSON protocol, although `JSON.parse` is native code: with "lsmsgpack-indexed" by code made once per schema, with "lsmsgpack" by code made for objects whose property names keep coming back in the same order (after 256 of them; a page that forbids generated code uses a loop, see [Security](TypeScriptClient.md#security)). Until then, and for objects whose names vary, plain MsgPack reads slower than JSON. The client writes plain values with every name, so its writes are the same for both names. Measured by `clients/typescript/bench/signalr.mjs` (the rows "as the server writes it" need the test server built), December 2026, the mean of two runs.
 
 ## Compared with Microsoft's MessagePack protocol
 

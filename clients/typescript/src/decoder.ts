@@ -33,7 +33,7 @@ export interface DecodeOptions extends ReaderOptions {
   indexedSchema?: boolean;
   /**
    * Generate the code that creates and fills the objects of each schema entry (new Function, the property names as string literals), default true: about a third faster,
-   * V8 then sees one object shape per place in the code. Without it (or when a Content-Security-Policy does not allow it) a generic loop does the same.
+   * V8 then sees one object shape per place in the code; also for maps read by name whose keys keep coming back (plain MsgPack, the hub protocol). Without it (or when a Content-Security-Policy does not allow it) a generic loop does the same.
    */
   generateCode?: boolean;
   /**
@@ -662,6 +662,7 @@ export class SchemaReader extends MsgPackReader {
     private readonly prefix?: number[]) {
     super(bytes, options, pos);
     this.references = references;
+    this.generateCode = (options as DecodeOptions).generateCode === true;
     this.made = references === 'preserve' ? new Map() : null;
   }
 
@@ -844,10 +845,7 @@ export class SchemaReader extends MsgPackReader {
     const result: Record<string, unknown> = {};
     result[TypeProperty] = name; // first, as the objects of the schema's entries
     if (start >= 0) this.made!.set(start, result);
-    for (let t = 1; t < n; t++) {
-      const key = this.key();
-      setOwn(result, typeof key === 'string' ? key : String(key), this.value());
-    }
+    this.entries(result, 1, n, undefined);
     this.depth--;
     return result;
   }
@@ -1079,7 +1077,7 @@ export class Decoder {
       references: options.references ?? 'default',
     };
     if (models !== undefined) checkModelOptions(models, this.options);
-    this.readerOptions = { decimal: this.options.decimal, maxDepth: options.maxDepth };
+    this.readerOptions = { decimal: this.options.decimal, maxDepth: options.maxDepth, generateCode: this.options.generateCode } as ReaderOptions;
     this.indexedSchema = options.indexedSchema ?? true;
     this.compression = options.compression;
     this.maxDecompressedLength = options.maxDecompressedLength ?? Number.MAX_SAFE_INTEGER;

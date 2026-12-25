@@ -87,3 +87,12 @@ test('only own properties are written', () => {
   assert.deepStrictEqual(decode(encode(o)), { own: 2 });
   assert.deepStrictEqual(decode(encode(Object.assign(Object.create(null), { a: 1 }))), { a: 1 });
 });
+
+test('safe integers beyond 32 bits', () => {
+  for (const n of [2 ** 32, 1700000000123, Number.MAX_SAFE_INTEGER, -(2 ** 31) - 1, -(2 ** 32), -(2 ** 32) - 1, -1700000000123, Number.MIN_SAFE_INTEGER]) {
+    const expected = new Uint8Array(9), view = new DataView(expected.buffer);
+    expected[0] = n < 0 ? 0xd3 : 0xcf;
+    view.setBigInt64(1, BigInt(n));
+    assert.deepStrictEqual(encode(n), expected, String(n));
+  }
+});
