@@ -66,7 +66,9 @@ bash LsMsgPackUnitySmokeTest/run.sh                     # Unity 6 (~/Unity/Hub/E
 
 ## Packaging and docs
 
-- The version comes from `CommonAssemblyInfo.cs` (read by `Packaging.props`). The npm client uses it as `yyyy.M.(d*100+build)`.
+- The version comes from `CommonAssemblyInfo.cs` (read by `Packaging.props`). The npm client uses it as `yyyy.M.(d*100+build)`. Never edit versions by hand: `node scripts/set-version.mjs [version]` sets all of them (also the Visual Studio plugin, the MCP server's `server.json` and the VS Code extension with its changelog).
+- **Before every release the numbers of `docs/Comparison.md` and the related docs are rerun: finish that by running `node scripts/set-version.mjs` once**, and say which versions it set. When it warns that the VS Code extension's `CHANGELOG.md` has no `## Unreleased` section, write the section of the new version from the changes since the last one.
+- Releases are published by TeamCity (started by the maintainer), from `master`, with the version that is in git: it must be committed first.
 - Each packable project has a `README.md` next to its project file, packed as the package's page on nuget.org: absolute links, no mermaid. Keep their examples in sync with `docs/` when the public API changes (see `docs/CLAUDE.md`).
 
 ## Performance

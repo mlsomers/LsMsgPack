@@ -1,0 +1,18 @@
+{
+  "$schema": "http://json.schemastore.org/vsix-publish",
+  "categories": [ "data", "performance", "other" ],
+  "identity": {
+    "internalName": "V2025102900",
+    "tags": [ "MsgPack", "Serialization" ]
+  },
+  "assetFiles": [
+    { "pathOnDisk": "Debugger.png", "targetPath": "Debugger.png" },
+    { "pathOnDisk": "Debugger_Select.png", "targetPath": "Debugger_Select.png" }
+  ],
+  "overview": "overview.md",
+  "priceCategory": "free",
+  "publisher": "mlsomers",
+  "private": false,
+  "qna": true,
+  "repo": "https://github.com/mlsomers/LsMsgPack"
+}
