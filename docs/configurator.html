@@ -173,18 +173,18 @@
 
   // ---------------------------------------------------------------------------------------------
   // Measurements. size: % of the JSON bytes; w / r: times as fast as System.Text.Json; m: measured as a whole.
-  // Invoices and game messages: Comparison.md (.NET 10). Map layout with schema references for invoices:
-  // LsMsgPack/CLAUDE.md "Performance" (one run). The game rows marked m: 0 are derived (keys added to the
-  // array rows: one byte per property with the schema).
+  // Invoices and game messages: Comparison.md (.NET 10); the game rows of maps with the schema by the same benchmark with these
+  // rows added. Schema references for invoices: the inline rows x what BenchmarkInvoices (LsMsgPack/CLAUDE.md, "Performance")
+  // measured between the two. The LZ4 ratios marked m: 0 are estimates.
   // ---------------------------------------------------------------------------------------------
   const PROFILES = {
     invoices: {
       label: 'Business records: 100 invoices (330.6 KB as JSON)', short: '100 invoices',
-      jsonBytes: 338534, jsonReadNs: 1407000, objects: 1600, wrapped: 1600,
+      jsonBytes: 338534, jsonReadNs: 1482000, objects: 1600, wrapped: 1600,
       has: { decimal: true, guid: true, enums: true, dates: true },
       base: {
-        Array: { none: { size: 53.0, w: 6.6, r: 6.7, m: 1 }, inline: { size: 65.2, w: 5.1, r: 6.4, m: 1 }, reference: { size: 53.0, w: 6.8, r: 6.5, m: 1 } },
-        Map: { none: { size: 95.3, w: 3.6, r: 5.9, m: 1 }, inline: { size: 68.8, w: 3.6, r: 5.5, m: 1 }, reference: { size: 57.0, w: 4.7, r: 5.7, m: 1 } }
+        Array: { none: { size: 53.0, w: 7.0, r: 6.7, m: 1 }, inline: { size: 65.2, w: 5.4, r: 6.7, m: 1 }, reference: { size: 53.0, w: 6.0, r: 6.8, m: 1 } },
+        Map: { none: { size: 95.3, w: 3.8, r: 6.2, m: 1 }, inline: { size: 68.8, w: 4.8, r: 6.2, m: 1 }, reference: { size: 57.0, w: 5.9, r: 6.3, m: 1 } }
       },
       // percentage points of the JSON size
       add: { decimalText: -20, guidText: 0.6, enumName: 2, defaultsOffArray: 3, defaultsOffMap: 8, trim: -0.5, compactOff: 5, separatorNames: 1.5, dateTimestamp: -0.3 },
@@ -193,11 +193,11 @@
     },
     snapshot: {
       label: 'Many small objects of numbers: a game snapshot of 15 players (2,928 B as JSON)', short: 'a snapshot',
-      jsonBytes: 2928, jsonReadNs: 21164, objects: 16, wrapped: 46,
+      jsonBytes: 2928, jsonReadNs: 21311, objects: 16, wrapped: 46,
       has: {},
       base: {
-        Array: { none: { size: 23.6, w: 15.1, r: 13.3, m: 1 }, inline: { size: 28.2, w: 12.4, r: 12.8, m: 1 }, reference: { size: 24.2, w: 14.7, r: 12.7, m: 1 } },
-        Map: { none: { size: 58.2, w: 7.2, r: 10.6, m: 1 }, inline: { size: 38.5, w: 7.3, r: 9.8, m: 0 }, reference: { size: 34.4, w: 8.0, r: 10.0, m: 0 } }
+        Array: { none: { size: 23.6, w: 30.2, r: 21.5, m: 1 }, inline: { size: 28.2, w: 22.6, r: 18.5, m: 1 }, reference: { size: 24.2, w: 23.9, r: 18.7, m: 1 } },
+        Map: { none: { size: 58.2, w: 19.5, r: 15.7, m: 1 }, inline: { size: 38.5, w: 16.4, r: 14.5, m: 1 }, reference: { size: 34.4, w: 17.0, r: 14.5, m: 1 } }
       },
       add: { decimalText: 0, guidText: 0, enumName: 0, defaultsOffArray: 6, defaultsOffMap: 12, trim: -1, compactOff: 4, separatorNames: 2, dateTimestamp: 0 },
       lz4: { Block: 0.6, BlockArray: 0.61, BlockHC: 0.5, m: 0 },
@@ -205,11 +205,11 @@
     },
     state: {
       label: 'Tiny messages: one game state of 14 numbers (190 B as JSON)', short: 'a state',
-      jsonBytes: 190, jsonReadNs: 1439, objects: 1, wrapped: 3,
+      jsonBytes: 190, jsonReadNs: 1437, objects: 1, wrapped: 3,
       has: {},
       base: {
-        Array: { none: { size: 23.7, w: 11.9, r: 11.7, m: 1 }, inline: { size: 68.9, w: 7.8, r: 10.0, m: 1 }, reference: { size: 33.2, w: 10.3, r: 10.0, m: 1 } },
-        Map: { none: { size: 57.9, w: 6.3, r: 9.5, m: 1 }, inline: { size: 79.5, w: 6.5, r: 8.5, m: 0 }, reference: { size: 43.7, w: 7.0, r: 8.5, m: 0 } }
+        Array: { none: { size: 23.7, w: 21.3, r: 17.1, m: 1 }, inline: { size: 68.9, w: 11.2, r: 13.1, m: 1 }, reference: { size: 33.2, w: 15.1, r: 13.2, m: 1 } },
+        Map: { none: { size: 57.9, w: 14.9, r: 12.9, m: 1 }, inline: { size: 79.5, w: 9.1, r: 11.0, m: 1 }, reference: { size: 43.7, w: 11.7, r: 11.0, m: 1 } }
       },
       add: { decimalText: 0, guidText: 0, enumName: 0, defaultsOffArray: 4, defaultsOffMap: 8, trim: -1, compactOff: 4, separatorNames: 3, dateTimestamp: 0 },
       lz4: { Block: 0.9, BlockArray: 0.9, BlockHC: 0.85, m: 0 },

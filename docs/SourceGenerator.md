@@ -191,12 +191,12 @@ The invoice model of the benchmarks (100 invoices × 20 rounds), one machine: on
 
 | .NET 10, JIT | write | read |
 |---|---|---|
-| LsMsgPack, default options (indexed schema, arrays) | 3.18 ms (5.1x) | 4.37 ms (6.4x) |
-| the same with the generated code | 2.84 ms (5.7x) | 4.55 ms (6.2x) |
-| LsMsgPack, arrays without the schema | 2.47 ms (6.6x) | 4.23 ms (6.7x) |
-| the same with the generated code | 2.41 ms (6.7x) | 4.44 ms (6.3x) |
-| LsMsgPack, maps with property names | 4.53 ms (3.6x) | 4.73 ms (5.9x) |
-| the same with the generated code | 4.34 ms (3.7x) | 4.83 ms (5.8x) |
+| LsMsgPack, default options (indexed schema, arrays) | 2.97 ms (5.4x) | 4.43 ms (6.7x) |
+| the same with the generated code | 3.00 ms (5.3x) | 4.62 ms (6.4x) |
+| LsMsgPack, arrays without the schema | 2.26 ms (7.0x) | 4.39 ms (6.7x) |
+| the same with the generated code | 2.30 ms (6.9x) | 4.52 ms (6.6x) |
+| LsMsgPack, maps with property names | 4.19 ms (3.8x) | 4.77 ms (6.2x) |
+| the same with the generated code | 4.42 ms (3.6x) | 5.25 ms (5.6x) |
 
 | .NET 10, NativeAOT | write | read |
 |---|---|---|
@@ -212,4 +212,4 @@ The invoice model of the benchmarks (100 invoices × 20 rounds), one machine: on
 | LsMsgPack, default options | 183 ms (3.0x) | 235 ms (3.5x) | 78 ms (2.8x) | 69 ms (3.1x) |
 | the same with the generated code | 92 ms (5.8x) | 196 ms (4.2x) | 10.5 ms (20x) | 24 ms (8.7x) |
 
-With a JIT, LsMsgPack compiles its writers and readers at runtime (after 1000 objects of a class, as in these rows). Writing is about as fast without the generated code (in this table the generated code 4% faster with property names and 2% on arrays without the schema; 11% with the schema, but an interleaved A/B measured 2.6-3.2 ms with and without it: placement in memory), and so is reading arrays: in this table, where all setups share one process and its JIT profile, the generated code read them 4-5% slower, measured one setup per process equally fast. Maps keyed by property names are read by the same code with and without the generated code: each key compared with the next property's name as constants. Measured one setup per process, the generated code read them as fast as the readers compiled at runtime (invoices 4.6 against 4.7 ms on .NET 8), and under NativeAOT, where nothing is compiled at runtime, 1.7x as fast as before it did so (a class of 120 properties: 4.7 -> 2.7 µs per object). Under NativeAOT without the generated code, the properties are read and set through delegates, one call per property and value: writing takes 1.5-1.9x and reading 1.4-2.1x as long as with it. An app without any generated code took 7.3 ms writing and 8.6 ms reading the default options (a scratch benchmark of the same invoices). It costs JIT time when a class is first read by names: about 75 µs per property on the machine of these tables. Decoding strings takes most of the time of reading, with or without generated code. On WebAssembly so did converting timestamps to local time (the default `ReadDateTimeKind` when that was measured, now UTC).
+With a JIT, LsMsgPack compiles its writers and readers at runtime (after 1000 objects of a class, as in these rows). Writing is about as fast without the generated code (in this table the generated code 1-2% slower on arrays and 5% slower with property names; placement in memory moves such times by 10-20%), and so is reading arrays: in this table, where all setups share one process and its JIT profile, the generated code read them 3-4% slower. Small messages are written and read faster without it, maps most (see the [game messages](Comparison.md#benchmark-game-messages)). Maps keyed by property names are read by the same code with and without the generated code: each key compared with the next property's name as constants. Measured one setup per process, the generated code read them as fast as the readers compiled at runtime (invoices 4.6 against 4.7 ms on .NET 8), and under NativeAOT, where nothing is compiled at runtime, 1.7x as fast as before it did so (a class of 120 properties: 4.7 -> 2.7 µs per object). Under NativeAOT without the generated code, the properties are read and set through delegates, one call per property and value: writing takes 1.5-1.9x and reading 1.4-2.1x as long as with it. An app without any generated code took 7.3 ms writing and 8.6 ms reading the default options (a scratch benchmark of the same invoices). It costs JIT time when a class is first read by names: about 75 µs per property on the machine of these tables. Decoding strings takes most of the time of reading, with or without generated code. On WebAssembly so did converting timestamps to local time (the default `ReadDateTimeKind` when that was measured, now UTC).

@@ -43,10 +43,10 @@ Assembly and package `LsMsgPack`, references only `LsMsgPack.Core` (read `../LsM
 
 ## Performance
 
-Speed relative to System.Text.Json (`BenchmarkInvoices`, 100 invoices × 20 rounds, Release, .NET 10, i7-7700K, one run; STJ source generation writes 1.33x, reads 1.03x):
-- Map layout: write 4.5x (indexed) / 4.7x (reference) / 4.2x (names), read 5.5x / 5.7x / 6.0x. Array layout (the default): write 5.3x (indexed) / 6.8x (reference) / 6.4x (no schema), read 6.5x. Payload 65-69% (indexed), 53-57% (reference), 95% (names). A single `Address` (per call cost): 0.15 µs write and 0.20 µs read (STJ 0.40 / 0.62 µs).
+Speed relative to System.Text.Json (`BenchmarkInvoices`, 100 invoices × 20 rounds, Release, .NET 10, i7-7700K, medians of three runs; STJ source generation writes 1.30x, reads 1.02x):
+- Map layout: write 4.8x (indexed) / 5.9x (reference) / 4.1x (names), read 5.9x / 6.0x / 6.0x. Array layout (the default): write 5.3x (indexed) / 5.9x (reference) / 6.8x (no schema), read 6.2-6.4x. Payload 65-69% (indexed), 53-57% (reference), 95% (names). A single `Address` (per call cost): 0.15 µs write and 0.20 µs read (STJ 0.40 / 0.62 µs).
 - Other shapes (`lsmsgpack-perf` `fast/LsShapes.cs`, .NET 8; System.Text.Json in brackets): `Dictionary<string, int>` of 20 write 0.36 / read 0.91 µs (1.1 / 2.5), `Dictionary<int, object>` 0.74 / 1.45 µs (6.1 / 9.6), `IList<Item>` of 20 0.71 / 1.2 µs (5.6 / 8.4), `HashSet<int>` of 1000 3.8 / 8.5 µs (13 / 43), `double[]` of 1000 1.3 / 2.3 µs (126 / 84), 30 polymorphic objects 1.9 / 2.5 µs.
-- With the source generator (arrays): write 4.8x (indexed) / 5.8x (reference) / 5.3x (no schema), read 6.0-6.1x; maps with names read 5.9x (straight-line since contract version 5, a run later that day; the runtime's names 5.4x in that run). In one process with the other setups, as here, the generated readers and the compiled ones share call sites: one setup per process they read arrays equally fast.
+- With the source generator: arrays write 5.4x (indexed) / 6.0x (reference) / 6.7x (no schema), read 6.2-6.5x; maps write 4.4x (indexed) / 3.7x (names), read 5.6x / 5.7x. In one process with the other setups, as here, the generated readers and the compiled ones share call sites: one setup per process they read arrays equally fast.
 - End to end in ASP.NET Core (TestServer, one invoice per request): ~21 µs per GET and ~34 µs per POST, System.Text.Json ~40 µs / ~52 µs. The framework is most of it.
 
 Found with `perf`, do not undo:
