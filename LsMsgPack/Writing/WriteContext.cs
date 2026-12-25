@@ -240,7 +240,24 @@ namespace LsMsgPack.Writing
     /// </summary>
     internal void BeginNested(ObjectPlan plan)
     {
-      BeginObject(plan, out FullPropertyInfo[] unused);
+      if (Mode == IdMode.Inline)
+        Inline.NestedResolved(plan.Schema);
+      else
+        BeginObject(plan, out FullPropertyInfo[] unused);
+    }
+
+    /// <summary>
+    /// <see cref="BeginNested"/> for the map layout with a schema: the compiled writer has the keys <see cref="ObjectPlan.IndexKeys"/> as constants.
+    /// </summary>
+    /// <returns>false when the keys are others: the value's handler writes it (it begins the object again, which changes nothing)</returns>
+    internal bool BeginNestedMap(ObjectPlan plan)
+    {
+      if (Mode == IdMode.Inline)
+      {
+        Inline.NestedResolved(plan.Schema);
+        return true; // BeginObject's keys are the plan's IndexKeys
+      }
+      return ReferenceEquals(BeginObject(plan, out FullPropertyInfo[] unused), plan.IndexKeys);
     }
 
     /// <summary>
@@ -262,7 +279,7 @@ namespace LsMsgPack.Writing
       infos = FullPropertyInfo.GetSerializedProps(plan.Type, settings);
       if (infos.Length != plan.Props.Length)
         throw new InvalidOperationException($"The properties of {plan.Type.FullName} differ from the ones of the schema session.");
-      byte[][] keys = Serializer.SessionKeys(infos);
+      byte[][] keys = Serializer.SessionKeys(infos, plan.IndexKeys);
       if (settings._schemaFrozen) // shared by the calls that use the session (see Serializer.SessionShared), a session of one call is not worth it
       {
         ObjectPlan.SessionIds ids = new ObjectPlan.SessionIds(settings, infos, keys);
@@ -380,8 +397,26 @@ namespace LsMsgPack.Writing
     private List<string>[] _collectionProps = new List<string>[8]; // collections get their properties when they are resolved (ComplexTypeDef.AddProp), objects the names they keep as extension data (null for none)
     private int _count;
 
+    /// <summary>
+    /// The type of the object written within another one last: an object often has several of the same type (vectors), and lists repeat them.
+    /// </summary>
+    private SchemaTypeInfo _nested;
+
+    /// <summary>
+    /// <see cref="PropertiesResolved"/> for an object with properties a compiled writer writes as part of the object around it (never a collection).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void NestedResolved(SchemaTypeInfo info)
+    {
+      if (ReferenceEquals(_nested, info))
+        return;
+      Register(info);
+      _nested = info;
+    }
+
     internal void Clear()
     {
+      _nested = null;
       for (int t = _count - 1; t >= 0; t--)
         _collectionProps[t] = null; // the types are kept by the plans anyway
       _count = 0;

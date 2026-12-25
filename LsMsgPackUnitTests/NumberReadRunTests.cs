@@ -84,6 +84,9 @@ namespace LsMsgPackUnitTests
       yield return new LsMsgPackOptions { UseIndexedSchema = false, PropertyNameCaseInsensitive = true, ObjectLayout = ObjectLayout.Map };
       yield return new LsMsgPackOptions { UseIndexedSchema = false, PropertyNamingPolicy = MsgPackNamingPolicy.CamelCase, ObjectLayout = ObjectLayout.Map };
       yield return new LsMsgPackOptions { ReferenceHandling = ReferenceHandling.Preserve };
+      yield return new LsMsgPackOptions { ReferenceHandling = ReferenceHandling.Preserve, ObjectLayout = ObjectLayout.Map };
+      yield return new LsMsgPackOptions { DynamicallyCompact = false, ObjectLayout = ObjectLayout.Map };
+      yield return new LsMsgPackOptions { DynamicallyCompact = false, EndianAction = EndianAction.NeverSwap, ObjectLayout = ObjectLayout.Map };
       yield return new LsMsgPackOptions { ObjectCreation = ObjectCreation.Uninitialized };
     }
 

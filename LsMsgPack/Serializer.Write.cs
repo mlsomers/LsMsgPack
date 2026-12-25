@@ -747,7 +747,9 @@ namespace LsMsgPack
     /// <summary>
     /// The encoded ids of the properties of a schema session (cached per array, which the session caches per type).
     /// </summary>
-    internal byte[][] SessionKeys(FullPropertyInfo[] infos)
+    /// <param name="indexKeys">The plan's <see cref="ObjectPlan.IndexKeys"/>: returned when the ids are those (the positions, as in every session without custom ids), so the compiled writers,
+    /// which have them as constants, recognize them by reference</param>
+    internal byte[][] SessionKeys(FullPropertyInfo[] infos, byte[][] indexKeys)
     {
       if (_sessionKeys.TryGetValue(infos, out byte[][] keys))
         return keys;
@@ -755,6 +757,8 @@ namespace LsMsgPack
       keys = new byte[infos.Length][];
       for (int t = 0; t < infos.Length; t++)
         keys[t] = EncodeKey(infos[t].PropertyId);
+      if (SameKeys(keys, indexKeys))
+        keys = indexKeys;
       try
       {
         _sessionKeys.Add(infos, keys);
@@ -763,6 +767,16 @@ namespace LsMsgPack
       {
       }
       return keys;
+    }
+
+    private static bool SameKeys(byte[][] keys, byte[][] others)
+    {
+      if (others is null || keys.Length != others.Length)
+        return false;
+      for (int t = keys.Length - 1; t >= 0; t--)
+        if (!new ReadOnlySpan<byte>(keys[t]).SequenceEqual(others[t]))
+          return false;
+      return true;
     }
 
     #endregion

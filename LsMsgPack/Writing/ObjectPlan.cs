@@ -150,6 +150,7 @@ namespace LsMsgPack.Writing
         IndexKeys = new byte[Infos.Length][];
         for (int t = 0; t < Infos.Length; t++)
           IndexKeys[t] = serializer.EncodeKey(t);
+        GeneratedPlan?.SetIndexes(IndexKeys);
         Schema = serializer.GetSchemaInfo(type);
       }
 

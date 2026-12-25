@@ -56,6 +56,16 @@ namespace LsMsgPack.IO
     }
 
     /// <summary>
+    /// A key of one byte: the index of a property in the indexed schema, below 128.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int IndexKey(byte[] b, int at, byte key)
+    {
+      b[at] = key;
+      return at + 1;
+    }
+
+    /// <summary>
     /// The bytes of the keys of a run of map entries, to reserve their space.
     /// </summary>
     public static int KeysLength(byte[][] keys, int from, int to)
@@ -69,7 +79,17 @@ namespace LsMsgPack.IO
     /// <summary>
     /// The bytes of an encoded key, see <see cref="MsgPackWriter.Raw(byte[])"/>.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int Key(byte[] b, int at, byte[] key)
+    {
+      if (key.Length != 1)
+        return LongerKey(b, at, key);
+      b[at] = key[0]; // an index into the schema
+      return at + 1;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int LongerKey(byte[] b, int at, byte[] key)
     {
       int count = key.Length;
       if (count > 16 || count < 4)

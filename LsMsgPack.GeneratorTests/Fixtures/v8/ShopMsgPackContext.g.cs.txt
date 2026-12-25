@@ -470,24 +470,34 @@ namespace Shop
         global::System.DateTime? v2;
         global::Shop.InvoiceStatus v3;
         decimal v4;
+        bool indexes = p.AreIndexes(keys);
         v0 = o.Id;
         if (!filter || !(v0 == global::System.Guid.Empty))
         {
-          w.Raw(keys[0]);
+          if (indexes)
+            w.IndexKey(0);
+          else
+            w.Raw(keys[0]);
           w.Guid(v0);
           count++;
         }
         v1 = o.InvoiceDate;
         if (!filter || !(v1.Ticks == 0))
         {
-          w.Raw(keys[1]);
+          if (indexes)
+            w.IndexKey(1);
+          else
+            w.Raw(keys[1]);
           w.NativeDateTime(v1);
           count++;
         }
         v2 = o.PaidDate;
         if (!filter || !(!v2.HasValue))
         {
-          w.Raw(keys[2]);
+          if (indexes)
+            w.IndexKey(2);
+          else
+            w.Raw(keys[2]);
           if (v2.HasValue)
           {
             v1 = v2.GetValueOrDefault();
@@ -500,7 +510,10 @@ namespace Shop
         v3 = o.Status;
         if (!filter || !(v3 == 0))
         {
-          w.Raw(keys[3]);
+          if (indexes)
+            w.IndexKey(3);
+          else
+            w.Raw(keys[3]);
           w.Int32((int)v3);
           count++;
         }
@@ -511,7 +524,10 @@ namespace Shop
         v4 = o.Total;
         if (!filter || !(global::LsMsgPack.Generated.GeneratedIO.IsZero(v4)))
         {
-          w.Raw(keys[6]);
+          if (indexes)
+            w.IndexKey(6);
+          else
+            w.Raw(keys[6]);
           global::LsMsgPack.Generated.GeneratedIO.WriteDecimal(w, v4, p.DecimalCode);
           count++;
         }
@@ -531,10 +547,14 @@ namespace Shop
         bool guidString = p.GuidString;
         bool decimalString = p.DecimalString;
         bool dateTimestamp = p.DateTimestamp;
+        bool indexes = p.AreIndexes(keys);
         v0 = o.Id;
         if (!filter || !(v0 == global::System.Guid.Empty))
         {
-          w.Raw(keys[0]);
+          if (indexes)
+            w.IndexKey(0);
+          else
+            w.Raw(keys[0]);
           if (guidString)
             global::LsMsgPack.Generated.GeneratedIO.GuidString(w, v0);
           else
@@ -544,7 +564,10 @@ namespace Shop
         v1 = o.InvoiceDate;
         if (!filter || !(v1.Ticks == 0))
         {
-          w.Raw(keys[1]);
+          if (indexes)
+            w.IndexKey(1);
+          else
+            w.Raw(keys[1]);
           if (dateTimestamp) // the plan's format (GeneratedCapabilities.DateTimeFormats, FormatLocals)
             w.DateTime(global::LsMsgPack.Generated.GeneratedIO.Utc(v1, p));
           else
@@ -554,7 +577,10 @@ namespace Shop
         v2 = o.PaidDate;
         if (!filter || !(!v2.HasValue))
         {
-          w.Raw(keys[2]);
+          if (indexes)
+            w.IndexKey(2);
+          else
+            w.Raw(keys[2]);
           if (v2.HasValue)
           {
             v1 = v2.GetValueOrDefault();
@@ -570,7 +596,10 @@ namespace Shop
         v3 = o.Status;
         if (!filter || !(v3 == 0))
         {
-          w.Raw(keys[3]);
+          if (indexes)
+            w.IndexKey(3);
+          else
+            w.Raw(keys[3]);
           w.Int32((int)v3);
           count++;
         }
@@ -581,7 +610,10 @@ namespace Shop
         v4 = o.Total;
         if (!filter || !(global::LsMsgPack.Generated.GeneratedIO.IsZero(v4)))
         {
-          w.Raw(keys[6]);
+          if (indexes)
+            w.IndexKey(6);
+          else
+            w.Raw(keys[6]);
           if (decimalString) // the plan's format (GeneratedCapabilities.WriteFormats, FormatLocals)
             global::LsMsgPack.Generated.GeneratedIO.DecimalString(w, v4);
           else
@@ -843,9 +875,9 @@ namespace Shop
       {
         global::LsMsgPack.IO.MsgPackReader r = c.R;
         int next = 0;
-        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        global::LsMsgPack.Reading.PropReader[] props = p.KeysInOrder(c, plan, bound, count, out bool names);
         if (props != null)
-          next = ReadNames(c, o, props, ref count, p);
+          next = names ? ReadEntries<global::LsMsgPack.Generated.NameKeys>(c, o, props, ref count, p) : ReadEntries<global::LsMsgPack.Generated.IndexKeys>(c, o, props, ref count, p);
         for (int t = 0; t < count; t++)
         {
           global::LsMsgPack.Reading.PropReader prop;
@@ -1071,7 +1103,7 @@ namespace Shop
         r.Pos = at;
       }
 
-      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, global::Shop.Invoice o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      private int ReadEntries<TKeys>(global::LsMsgPack.Reading.ReadContext c, global::Shop.Invoice o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int next = 0;
         global::LsMsgPack.IO.MsgPackReader r = c.R;
@@ -1081,11 +1113,12 @@ namespace Shop
         bool little = p.Little;
         int after; // the position after a number, -1 when it is in another format
         global::LsMsgPack.Reading.PropReader prop;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 3, 0x49A2UL, 0UL, 0UL, 0x6449UL)) // "Id"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 3, 0x49A2UL, 0UL, 0UL, 0x6449UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0)) // "Id"
         {
-          at += 3;
+          at += names ? 3 : 1;
           count--;
           next = 1;
           prop = props[0];
@@ -1110,9 +1143,9 @@ namespace Shop
         read0:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 12, 0x6563696F766E49ABUL, 0UL, 0UL, 0x657461446563696FUL)) // "InvoiceDate"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 12, 0x6563696F766E49ABUL, 0UL, 0UL, 0x657461446563696FUL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1)) // "InvoiceDate"
         {
-          at += 12;
+          at += names ? 12 : 1;
           count--;
           next = 2;
           prop = props[1];
@@ -1137,9 +1170,9 @@ namespace Shop
         read1:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x74614464696150A8UL, 0UL, 0UL, 0x6574614464696150UL)) // "PaidDate"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x74614464696150A8UL, 0UL, 0UL, 0x6574614464696150UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 2)) // "PaidDate"
         {
-          at += 9;
+          at += names ? 9 : 1;
           count--;
           next = 3;
           prop = props[2];
@@ -1164,9 +1197,9 @@ namespace Shop
         read2:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x617453A6UL, 0UL, 0UL, 0x73757461UL)) // "Status"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x617453A6UL, 0UL, 0UL, 0x73757461UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 3)) // "Status"
         {
-          at += 7;
+          at += names ? 7 : 1;
           count--;
           next = 4;
           prop = props[3];
@@ -1190,9 +1223,9 @@ namespace Shop
         read3:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x656D6F74737543A8UL, 0UL, 0UL, 0x72656D6F74737543UL)) // "Customer"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x656D6F74737543A8UL, 0UL, 0UL, 0x72656D6F74737543UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 4)) // "Customer"
         {
-          at += 9;
+          at += names ? 9 : 1;
           count--;
           next = 5;
           prop = props[4];
@@ -1200,9 +1233,9 @@ namespace Shop
         }
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x6E694CA5UL, 0UL, 0UL, 0x73656E69UL)) // "Lines"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x6E694CA5UL, 0UL, 0UL, 0x73656E69UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 5)) // "Lines"
         {
-          at += 6;
+          at += names ? 6 : 1;
           count--;
           next = 6;
           prop = props[5];
@@ -1210,9 +1243,9 @@ namespace Shop
         }
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x746F54A5UL, 0UL, 0UL, 0x6C61746FUL)) // "Total"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x746F54A5UL, 0UL, 0UL, 0x6C61746FUL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 6)) // "Total"
         {
-          at += 6;
+          at += names ? 6 : 1;
           count--;
           next = 7;
           prop = props[6];
@@ -1358,17 +1391,24 @@ namespace Shop
         int count = 0;
         int v0;
         string v1;
+        bool indexes = p.AreIndexes(keys);
         v0 = o.CustomerId;
         if (!filter || !(v0 == 0))
         {
-          w.Raw(keys[0]);
+          if (indexes)
+            w.IndexKey(0);
+          else
+            w.Raw(keys[0]);
           w.Int32(v0);
           count++;
         }
         v1 = o.CompanyName;
         if (!filter || !(v1 == null))
         {
-          w.Raw(keys[1]);
+          if (indexes)
+            w.IndexKey(1);
+          else
+            w.Raw(keys[1]);
           if (v1 == null)
             w.Nil();
           else
@@ -1477,9 +1517,9 @@ namespace Shop
       {
         global::LsMsgPack.IO.MsgPackReader r = c.R;
         int next = 0;
-        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        global::LsMsgPack.Reading.PropReader[] props = p.KeysInOrder(c, plan, bound, count, out bool names);
         if (props != null)
-          next = ReadNames(c, o, props, ref count, p);
+          next = names ? ReadEntries<global::LsMsgPack.Generated.NameKeys>(c, o, props, ref count, p) : ReadEntries<global::LsMsgPack.Generated.IndexKeys>(c, o, props, ref count, p);
         for (int t = 0; t < count; t++)
         {
           global::LsMsgPack.Reading.PropReader prop;
@@ -1593,7 +1633,7 @@ namespace Shop
         r.Pos = at;
       }
 
-      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, global::Shop.Customer o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      private int ReadEntries<TKeys>(global::LsMsgPack.Reading.ReadContext c, global::Shop.Customer o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int next = 0;
         global::LsMsgPack.IO.MsgPackReader r = c.R;
@@ -1603,11 +1643,12 @@ namespace Shop
         bool little = p.Little;
         int after; // the position after a number, -1 when it is in another format
         global::LsMsgPack.Reading.PropReader prop;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 11, 0x656D6F74737543AAUL, 0UL, 0UL, 0x644972656D6F7473UL)) // "CustomerId"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 11, 0x656D6F74737543AAUL, 0UL, 0UL, 0x644972656D6F7473UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0)) // "CustomerId"
         {
-          at += 11;
+          at += names ? 11 : 1;
           count--;
           next = 1;
           prop = props[0];
@@ -1631,9 +1672,9 @@ namespace Shop
         read0:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 12, 0x796E61706D6F43ABUL, 0UL, 0UL, 0x656D614E796E6170UL)) // "CompanyName"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 12, 0x796E61706D6F43ABUL, 0UL, 0UL, 0x656D614E796E6170UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1)) // "CompanyName"
         {
-          at += 12;
+          at += names ? 12 : 1;
           count--;
           next = 2;
           prop = props[1];
@@ -1658,9 +1699,9 @@ namespace Shop
         read1:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 15, 0x676E696C6C6942AEUL, 0UL, 0UL, 0x7373657264644167UL)) // "BillingAddress"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 15, 0x676E696C6C6942AEUL, 0UL, 0UL, 0x7373657264644167UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 2)) // "BillingAddress"
         {
-          at += 15;
+          at += names ? 15 : 1;
           count--;
           next = 3;
           prop = props[2];
@@ -1814,10 +1855,14 @@ namespace Shop
         bool filter = p.FilterDefaults;
         int count = 0;
         string v0;
+        bool indexes = p.AreIndexes(keys);
         v0 = o.Street;
         if (!filter || !(v0 == null))
         {
-          w.Raw(keys[0]);
+          if (indexes)
+            w.IndexKey(0);
+          else
+            w.Raw(keys[0]);
           if (v0 == null)
             w.Nil();
           else
@@ -1827,7 +1872,10 @@ namespace Shop
         v0 = o.City;
         if (!filter || !(v0 == null))
         {
-          w.Raw(keys[1]);
+          if (indexes)
+            w.IndexKey(1);
+          else
+            w.Raw(keys[1]);
           if (v0 == null)
             w.Nil();
           else
@@ -1837,7 +1885,10 @@ namespace Shop
         v0 = o.PostalCode;
         if (!filter || !(v0 == null))
         {
-          w.Raw(keys[2]);
+          if (indexes)
+            w.IndexKey(2);
+          else
+            w.Raw(keys[2]);
           if (v0 == null)
             w.Nil();
           else
@@ -1956,9 +2007,9 @@ namespace Shop
       {
         global::LsMsgPack.IO.MsgPackReader r = c.R;
         int next = 0;
-        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        global::LsMsgPack.Reading.PropReader[] props = p.KeysInOrder(c, plan, bound, count, out bool names);
         if (props != null)
-          next = ReadNames(c, o, props, ref count, p);
+          next = names ? ReadEntries<global::LsMsgPack.Generated.NameKeys>(c, o, props, ref count, p) : ReadEntries<global::LsMsgPack.Generated.IndexKeys>(c, o, props, ref count, p);
         for (int t = 0; t < count; t++)
         {
           global::LsMsgPack.Reading.PropReader prop;
@@ -2097,7 +2148,7 @@ namespace Shop
         r.Pos = at;
       }
 
-      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, global::Shop.Address o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      private int ReadEntries<TKeys>(global::LsMsgPack.Reading.ReadContext c, global::Shop.Address o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int next = 0;
         global::LsMsgPack.IO.MsgPackReader r = c.R;
@@ -2105,11 +2156,12 @@ namespace Shop
         int at = r.Pos;
         int end = global::LsMsgPack.IO.MsgPackReadRun.EndOf(r);
         global::LsMsgPack.Reading.PropReader prop;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x727453A6UL, 0UL, 0UL, 0x74656572UL)) // "Street"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x727453A6UL, 0UL, 0UL, 0x74656572UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0)) // "Street"
         {
-          at += 7;
+          at += names ? 7 : 1;
           count--;
           next = 1;
           prop = props[0];
@@ -2134,9 +2186,9 @@ namespace Shop
         read0:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 5, 0x746943A4UL, 0UL, 0UL, 0x79746943UL)) // "City"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 5, 0x746943A4UL, 0UL, 0UL, 0x79746943UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1)) // "City"
         {
-          at += 5;
+          at += names ? 5 : 1;
           count--;
           next = 2;
           prop = props[1];
@@ -2161,9 +2213,9 @@ namespace Shop
         read1:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 11, 0x436C6174736F50AAUL, 0UL, 0UL, 0x65646F436C617473UL)) // "PostalCode"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 11, 0x436C6174736F50AAUL, 0UL, 0UL, 0x65646F436C617473UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 2)) // "PostalCode"
         {
-          at += 11;
+          at += names ? 11 : 1;
           count--;
           next = 3;
           prop = props[2];
@@ -2518,43 +2570,53 @@ namespace Shop
         byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
         int at;
         bool names = p.PlainNames;
+        bool indexes = p.AreIndexes(keys);
         v0 = o.LineNumber;
         if (!filter || !(v0 == 0))
         {
-          w.Raw(keys[0]);
+          if (indexes)
+            w.IndexKey(0);
+          else
+            w.Raw(keys[0]);
           w.Int32(v0);
           count++;
         }
         v1 = o.Quantity;
         if (!filter || !(global::LsMsgPack.Generated.GeneratedIO.IsZero(v1)))
         {
-          w.Raw(keys[1]);
+          if (indexes)
+            w.IndexKey(1);
+          else
+            w.Raw(keys[1]);
           global::LsMsgPack.Generated.GeneratedIO.WriteDecimal(w, v1, p.DecimalCode);
           count++;
         }
         v2 = o.Unit;
         if (!filter || !(v2 == 0))
         {
-          w.Raw(keys[2]);
+          if (indexes)
+            w.IndexKey(2);
+          else
+            w.Raw(keys[2]);
           w.UInt8((byte)v2);
           count++;
         }
         if (p.Value<global::Shop.Money>(3, c, o.UnitPrice, keys[3], infos[3]))
           count++;
-        w.Ensure(22 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 4, 6));
+        w.Ensure(names || indexes ? 36 : 22 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 4, 6));
         b = w.Buf;
         at = w.Pos;
         v0 = o.Pieces;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x736563656950A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[4]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x736563656950A6UL, 7) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 4) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[4]);
           at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
           count++;
         }
         v3 = o.Weight;
         if (!filter || !(v3 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696557A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[5]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696557A6UL, 7) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 5) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[5]);
           at = global::LsMsgPack.IO.MsgPackRun.Int64(b, at, v3, true, false);
           count++;
         }
@@ -2562,12 +2624,15 @@ namespace Shop
         v4 = o.Box;
         if (!filter || !LsMsgPackCode9.Omitted(ref v4))
         {
-          byte[][] nested = p.NestedKeys(6, c, out bool plain);
+          byte[][] nested = p.NestedKeys(6, c, out bool plain, out bool indexed);
           if (nested != null)
           {
-            w.Raw(keys[6]);
-            w.Ensure(19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
-            w.Pos = LsMsgPackCode9.Entries(ref v4, w.Buf, w.Pos, filter, nested, plain);
+            if (indexes)
+              w.IndexKey(6);
+            else
+              w.Raw(keys[6]);
+            w.Ensure(plain || indexed ? 32 : 19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
+            w.Pos = LsMsgPackCode9.Entries(ref v4, w.Buf, w.Pos, filter, nested, plain, indexed);
             count++;
           }
           else if (p.Value<global::Shop.Size>(6, c, v4, keys[6], infos[6]))
@@ -2576,12 +2641,15 @@ namespace Shop
         v5 = o.Delivery;
         if (v5 != null && v5.GetType() == typeof(global::Shop.Period))
         {
-          byte[][] nested = p.NestedKeys(7, c, out bool plain);
+          byte[][] nested = p.NestedKeys(7, c, out bool plain, out bool indexed);
           if (nested != null)
           {
-            w.Raw(keys[7]);
-            w.Ensure(19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
-            w.Pos = LsMsgPackCode10.Entries(v5, w.Buf, w.Pos, filter, nested, plain);
+            if (indexes)
+              w.IndexKey(7);
+            else
+              w.Raw(keys[7]);
+            w.Ensure(plain || indexed ? 33 : 19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
+            w.Pos = LsMsgPackCode10.Entries(v5, w.Buf, w.Pos, filter, nested, plain, indexed);
             count++;
           }
           else if (p.Value<global::Shop.Period>(7, c, v5, keys[7], infos[7]))
@@ -2592,7 +2660,10 @@ namespace Shop
         v0 = LsMsgPackField0(o);
         if (!filter || !(v0 == 0))
         {
-          w.Raw(keys[8]);
+          if (indexes)
+            w.IndexKey(8);
+          else
+            w.Raw(keys[8]);
           w.Int32(v0);
           count++;
         }
@@ -2614,17 +2685,24 @@ namespace Shop
         byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
         int at;
         bool names = p.PlainNames;
+        bool indexes = p.AreIndexes(keys);
         v0 = o.LineNumber;
         if (!filter || !(v0 == 0))
         {
-          w.Raw(keys[0]);
+          if (indexes)
+            w.IndexKey(0);
+          else
+            w.Raw(keys[0]);
           w.Int32(v0);
           count++;
         }
         v1 = o.Quantity;
         if (!filter || !(global::LsMsgPack.Generated.GeneratedIO.IsZero(v1)))
         {
-          w.Raw(keys[1]);
+          if (indexes)
+            w.IndexKey(1);
+          else
+            w.Raw(keys[1]);
           if (decimalString) // the plan's format (GeneratedCapabilities.WriteFormats, FormatLocals)
             global::LsMsgPack.Generated.GeneratedIO.DecimalString(w, v1);
           else
@@ -2634,26 +2712,29 @@ namespace Shop
         v2 = o.Unit;
         if (!filter || !(v2 == 0))
         {
-          w.Raw(keys[2]);
+          if (indexes)
+            w.IndexKey(2);
+          else
+            w.Raw(keys[2]);
           w.UInt8((byte)v2);
           count++;
         }
         if (p.Value<global::Shop.Money>(3, c, o.UnitPrice, keys[3], infos[3]))
           count++;
-        w.Ensure(22 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 4, 6));
+        w.Ensure(names || indexes ? 36 : 22 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 4, 6));
         b = w.Buf;
         at = w.Pos;
         v0 = o.Pieces;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x736563656950A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[4]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x736563656950A6UL, 7) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 4) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[4]);
           at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
           count++;
         }
         v3 = o.Weight;
         if (!filter || !(v3 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696557A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[5]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696557A6UL, 7) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 5) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[5]);
           at = global::LsMsgPack.IO.MsgPackRun.Int64(b, at, v3, true, false);
           count++;
         }
@@ -2661,12 +2742,15 @@ namespace Shop
         v4 = o.Box;
         if (!filter || !LsMsgPackCode9.Omitted(ref v4))
         {
-          byte[][] nested = p.NestedKeys(6, c, out bool plain);
+          byte[][] nested = p.NestedKeys(6, c, out bool plain, out bool indexed);
           if (nested != null)
           {
-            w.Raw(keys[6]);
-            w.Ensure(19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
-            w.Pos = LsMsgPackCode9.Entries(ref v4, w.Buf, w.Pos, filter, nested, plain);
+            if (indexes)
+              w.IndexKey(6);
+            else
+              w.Raw(keys[6]);
+            w.Ensure(plain || indexed ? 32 : 19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
+            w.Pos = LsMsgPackCode9.Entries(ref v4, w.Buf, w.Pos, filter, nested, plain, indexed);
             count++;
           }
           else if (p.Value<global::Shop.Size>(6, c, v4, keys[6], infos[6]))
@@ -2675,12 +2759,15 @@ namespace Shop
         v5 = o.Delivery;
         if (v5 != null && v5.GetType() == typeof(global::Shop.Period))
         {
-          byte[][] nested = p.NestedKeys(7, c, out bool plain);
+          byte[][] nested = p.NestedKeys(7, c, out bool plain, out bool indexed);
           if (nested != null)
           {
-            w.Raw(keys[7]);
-            w.Ensure(19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
-            w.Pos = LsMsgPackCode10.Entries(v5, w.Buf, w.Pos, filter, nested, plain);
+            if (indexes)
+              w.IndexKey(7);
+            else
+              w.Raw(keys[7]);
+            w.Ensure(plain || indexed ? 33 : 19 + global::LsMsgPack.IO.MsgPackRun.KeysLength(nested, 0, nested.Length));
+            w.Pos = LsMsgPackCode10.Entries(v5, w.Buf, w.Pos, filter, nested, plain, indexed);
             count++;
           }
           else if (p.Value<global::Shop.Period>(7, c, v5, keys[7], infos[7]))
@@ -2691,7 +2778,10 @@ namespace Shop
         v0 = LsMsgPackField0(o);
         if (!filter || !(v0 == 0))
         {
-          w.Raw(keys[8]);
+          if (indexes)
+            w.IndexKey(8);
+          else
+            w.Raw(keys[8]);
           w.Int32(v0);
           count++;
         }
@@ -2978,9 +3068,9 @@ namespace Shop
       {
         global::LsMsgPack.IO.MsgPackReader r = c.R;
         int next = 0;
-        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        global::LsMsgPack.Reading.PropReader[] props = p.KeysInOrder(c, plan, bound, count, out bool names);
         if (props != null)
-          next = ReadNames(c, o, props, ref count, p);
+          next = names ? ReadEntries<global::LsMsgPack.Generated.NameKeys>(c, o, props, ref count, p) : ReadEntries<global::LsMsgPack.Generated.IndexKeys>(c, o, props, ref count, p);
         for (int t = 0; t < count; t++)
         {
           global::LsMsgPack.Reading.PropReader prop;
@@ -3286,7 +3376,7 @@ namespace Shop
         r.Pos = at;
       }
 
-      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, global::Shop.InvoiceLine o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      private int ReadEntries<TKeys>(global::LsMsgPack.Reading.ReadContext c, global::Shop.InvoiceLine o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int next = 0;
         global::LsMsgPack.IO.MsgPackReader r = c.R;
@@ -3296,11 +3386,12 @@ namespace Shop
         bool little = p.Little;
         int after; // the position after a number, -1 when it is in another format
         global::LsMsgPack.Reading.PropReader prop;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 11, 0x6D754E656E694CAAUL, 0UL, 0UL, 0x7265626D754E656EUL)) // "LineNumber"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 11, 0x6D754E656E694CAAUL, 0UL, 0UL, 0x7265626D754E656EUL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0)) // "LineNumber"
         {
-          at += 11;
+          at += names ? 11 : 1;
           count--;
           next = 1;
           prop = props[0];
@@ -3324,9 +3415,9 @@ namespace Shop
         read0:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x7469746E617551A8UL, 0UL, 0UL, 0x797469746E617551UL)) // "Quantity"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x7469746E617551A8UL, 0UL, 0UL, 0x797469746E617551UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1)) // "Quantity"
         {
-          at += 9;
+          at += names ? 9 : 1;
           count--;
           next = 2;
           prop = props[1];
@@ -3351,9 +3442,9 @@ namespace Shop
         read1:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 5, 0x696E55A4UL, 0UL, 0UL, 0x74696E55UL)) // "Unit"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 5, 0x696E55A4UL, 0UL, 0UL, 0x74696E55UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 2)) // "Unit"
         {
-          at += 5;
+          at += names ? 5 : 1;
           count--;
           next = 3;
           prop = props[2];
@@ -3377,9 +3468,9 @@ namespace Shop
         read2:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 10, 0x69725074696E55A9UL, 0UL, 0UL, 0x656369725074696EUL)) // "UnitPrice"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 10, 0x69725074696E55A9UL, 0UL, 0UL, 0x656369725074696EUL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 3)) // "UnitPrice"
         {
-          at += 10;
+          at += names ? 10 : 1;
           count--;
           next = 4;
           prop = props[3];
@@ -3387,9 +3478,9 @@ namespace Shop
         }
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x656950A6UL, 0UL, 0UL, 0x73656365UL)) // "Pieces"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x656950A6UL, 0UL, 0UL, 0x73656365UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 4)) // "Pieces"
         {
-          at += 7;
+          at += names ? 7 : 1;
           count--;
           next = 5;
           prop = props[4];
@@ -3413,9 +3504,9 @@ namespace Shop
         read4:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x696557A6UL, 0UL, 0UL, 0x74686769UL)) // "Weight"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x696557A6UL, 0UL, 0UL, 0x74686769UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 5)) // "Weight"
         {
-          at += 7;
+          at += names ? 7 : 1;
           count--;
           next = 6;
           prop = props[5];
@@ -3439,14 +3530,14 @@ namespace Shop
         read5:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 4, 0x786F42A3UL, 0UL, 0UL, 0x786F42A3UL)) // "Box"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 4, 0x786F42A3UL, 0UL, 0UL, 0x786F42A3UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 6)) // "Box"
         {
-          at += 4;
+          at += names ? 4 : 1;
           count--;
           next = 7;
           if (p.NestedEntries(6, c))
           {
-            after = LsMsgPackCode9.TryEntries(out global::Shop.Size v, b, at, end, little, out int entries);
+            after = LsMsgPackCode9.TryEntries<TKeys>(out global::Shop.Size v, b, at, end, little, out int entries);
             if (after >= 0)
             {
               if (p.Counted)
@@ -3462,14 +3553,14 @@ namespace Shop
         read6:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x726576696C6544A8UL, 0UL, 0UL, 0x79726576696C6544UL)) // "Delivery"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x726576696C6544A8UL, 0UL, 0UL, 0x79726576696C6544UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 7)) // "Delivery"
         {
-          at += 9;
+          at += names ? 9 : 1;
           count--;
           next = 8;
           if (p.NestedEntries(7, c))
           {
-            after = LsMsgPackCode10.TryEntries(out global::Shop.Period v, b, at, end, little, out int entries);
+            after = LsMsgPackCode10.TryEntries<TKeys>(out global::Shop.Period v, b, at, end, little, out int entries);
             if (after >= 0)
             {
               if (p.Counted)
@@ -3485,9 +3576,9 @@ namespace Shop
         read7:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 17, 0x756F637369645FB0UL, 0x6E6563726550746EUL, 0UL, 0x746E656372655074UL)) // "_discountPercent"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 17, 0x756F637369645FB0UL, 0x6E6563726550746EUL, 0UL, 0x746E656372655074UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 8)) // "_discountPercent"
         {
-          at += 17;
+          at += names ? 17 : 1;
           count--;
           next = 9;
           prop = props[8];
@@ -3701,17 +3792,24 @@ namespace Shop
         decimal v0;
         string v1;
         byte v2;
+        bool indexes = p.AreIndexes(keys);
         v0 = o.Amount;
         if (!filter || !(global::LsMsgPack.Generated.GeneratedIO.IsZero(v0)))
         {
-          w.Raw(keys[0]);
+          if (indexes)
+            w.IndexKey(0);
+          else
+            w.Raw(keys[0]);
           global::LsMsgPack.Generated.GeneratedIO.WriteDecimal(w, v0, p.DecimalCode);
           count++;
         }
         v1 = o.Currency;
         if (!filter || !(v1 == null))
         {
-          w.Raw(keys[1]);
+          if (indexes)
+            w.IndexKey(1);
+          else
+            w.Raw(keys[1]);
           if (v1 == null)
             w.Nil();
           else
@@ -3721,7 +3819,10 @@ namespace Shop
         v2 = o.Precision;
         if (!filter || !(v2 == 0))
         {
-          w.Raw(keys[2]);
+          if (indexes)
+            w.IndexKey(2);
+          else
+            w.Raw(keys[2]);
           w.UInt8(v2);
           count++;
         }
@@ -3737,10 +3838,14 @@ namespace Shop
         string v1;
         byte v2;
         bool decimalString = p.DecimalString;
+        bool indexes = p.AreIndexes(keys);
         v0 = o.Amount;
         if (!filter || !(global::LsMsgPack.Generated.GeneratedIO.IsZero(v0)))
         {
-          w.Raw(keys[0]);
+          if (indexes)
+            w.IndexKey(0);
+          else
+            w.Raw(keys[0]);
           if (decimalString) // the plan's format (GeneratedCapabilities.WriteFormats, FormatLocals)
             global::LsMsgPack.Generated.GeneratedIO.DecimalString(w, v0);
           else
@@ -3750,7 +3855,10 @@ namespace Shop
         v1 = o.Currency;
         if (!filter || !(v1 == null))
         {
-          w.Raw(keys[1]);
+          if (indexes)
+            w.IndexKey(1);
+          else
+            w.Raw(keys[1]);
           if (v1 == null)
             w.Nil();
           else
@@ -3760,7 +3868,10 @@ namespace Shop
         v2 = o.Precision;
         if (!filter || !(v2 == 0))
         {
-          w.Raw(keys[2]);
+          if (indexes)
+            w.IndexKey(2);
+          else
+            w.Raw(keys[2]);
           w.UInt8(v2);
           count++;
         }
@@ -3923,9 +4034,9 @@ namespace Shop
       {
         global::LsMsgPack.IO.MsgPackReader r = c.R;
         int next = 0;
-        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        global::LsMsgPack.Reading.PropReader[] props = p.KeysInOrder(c, plan, bound, count, out bool names);
         if (props != null)
-          next = ReadNames(c, ref o, props, ref count, p);
+          next = names ? ReadEntries<global::LsMsgPack.Generated.NameKeys>(c, ref o, props, ref count, p) : ReadEntries<global::LsMsgPack.Generated.IndexKeys>(c, ref o, props, ref count, p);
         for (int t = 0; t < count; t++)
         {
           global::LsMsgPack.Reading.PropReader prop;
@@ -4070,7 +4181,7 @@ namespace Shop
         r.Pos = at;
       }
 
-      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, ref global::Shop.Money o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      private int ReadEntries<TKeys>(global::LsMsgPack.Reading.ReadContext c, ref global::Shop.Money o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int next = 0;
         global::LsMsgPack.IO.MsgPackReader r = c.R;
@@ -4080,11 +4191,12 @@ namespace Shop
         bool little = p.Little;
         int after; // the position after a number, -1 when it is in another format
         global::LsMsgPack.Reading.PropReader prop;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x6F6D41A6UL, 0UL, 0UL, 0x746E756FUL)) // "Amount"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x6F6D41A6UL, 0UL, 0UL, 0x746E756FUL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0)) // "Amount"
         {
-          at += 7;
+          at += names ? 7 : 1;
           count--;
           next = 1;
           prop = props[0];
@@ -4109,9 +4221,9 @@ namespace Shop
         read0:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x636E6572727543A8UL, 0UL, 0UL, 0x79636E6572727543UL)) // "Currency"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 9, 0x636E6572727543A8UL, 0UL, 0UL, 0x79636E6572727543UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1)) // "Currency"
         {
-          at += 9;
+          at += names ? 9 : 1;
           count--;
           next = 2;
           prop = props[1];
@@ -4136,9 +4248,9 @@ namespace Shop
         read1:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 10, 0x69736963657250A9UL, 0UL, 0UL, 0x6E6F697369636572UL)) // "Precision"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 10, 0x69736963657250A9UL, 0UL, 0UL, 0x6E6F697369636572UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 2)) // "Precision"
         {
-          at += 10;
+          at += names ? 10 : 1;
           count--;
           next = 3;
           prop = props[2];
@@ -4277,20 +4389,21 @@ namespace Shop
         byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
         int at;
         bool names = p.PlainNames;
-        w.Ensure(18 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 0, 2));
+        bool indexes = p.AreIndexes(keys);
+        w.Ensure(names || indexes ? 31 : 18 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 0, 2));
         b = w.Buf;
         at = w.Pos;
         v0 = o.Width;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x6874646957A5UL, 6) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x6874646957A5UL, 6) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 0) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
           at = global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
           count++;
         }
         v0 = o.Height;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696548A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696548A6UL, 7) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 1) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
           at = global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
           count++;
         }
@@ -4335,7 +4448,7 @@ namespace Shop
         return at;
       }
 
-      internal static int Entries(ref global::Shop.Size o, byte[] b, int at, bool filter, byte[][] keys, bool names)
+      internal static int Entries(ref global::Shop.Size o, byte[] b, int at, bool filter, byte[][] keys, bool names, bool indexes)
       {
         int count = 0;
         int header = at++;
@@ -4343,14 +4456,14 @@ namespace Shop
         v0 = o.Width;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x6874646957A5UL, 6) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x6874646957A5UL, 6) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 0) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
           at = global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
           count++;
         }
         v0 = o.Height;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696548A6UL, 7) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x746867696548A6UL, 7) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 1) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
           at = global::LsMsgPack.IO.MsgPackRun.Single(b, at, v0, false);
           count++;
         }
@@ -4400,18 +4513,19 @@ namespace Shop
         return -1;
       }
 
-      internal static int TryEntries(out global::Shop.Size value, byte[] b, int at, int end, bool little, out int entries)
+      internal static int TryEntries<TKeys>(out global::Shop.Size value, byte[] b, int at, int end, bool little, out int entries) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int after;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         entries = global::LsMsgPack.IO.MsgPackReadRun.ShortMap(b, at, end);
         if (entries < 0)
           goto other;
         int left = entries;
         at++;
         global::Shop.Size o = default(global::Shop.Size);
-        if (left != 0 && global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x646957A5UL, 0UL, 0UL, 0x68746469UL)) // "Width"
+        if (left != 0 && (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x646957A5UL, 0UL, 0UL, 0x68746469UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0))) // "Width"
         {
-          at += 6;
+          at += names ? 6 : 1;
           left--;
           if ((after = global::LsMsgPack.IO.MsgPackReadRun.Single(b, at, end, little, out float v)) >= 0)
           {
@@ -4426,9 +4540,9 @@ namespace Shop
           else
             goto other;
         }
-        if (left != 0 && global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x696548A6UL, 0UL, 0UL, 0x74686769UL)) // "Height"
+        if (left != 0 && (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x696548A6UL, 0UL, 0UL, 0x74686769UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1))) // "Height"
         {
-          at += 7;
+          at += names ? 7 : 1;
           left--;
           if ((after = global::LsMsgPack.IO.MsgPackReadRun.Single(b, at, end, little, out float v)) >= 0)
           {
@@ -4509,9 +4623,9 @@ namespace Shop
       {
         global::LsMsgPack.IO.MsgPackReader r = c.R;
         int next = 0;
-        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        global::LsMsgPack.Reading.PropReader[] props = p.KeysInOrder(c, plan, bound, count, out bool names);
         if (props != null)
-          next = ReadNames(c, ref o, props, ref count, p);
+          next = names ? ReadEntries<global::LsMsgPack.Generated.NameKeys>(c, ref o, props, ref count, p) : ReadEntries<global::LsMsgPack.Generated.IndexKeys>(c, ref o, props, ref count, p);
         for (int t = 0; t < count; t++)
         {
           global::LsMsgPack.Reading.PropReader prop;
@@ -4613,7 +4727,7 @@ namespace Shop
         r.Pos = at;
       }
 
-      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, ref global::Shop.Size o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      private int ReadEntries<TKeys>(global::LsMsgPack.Reading.ReadContext c, ref global::Shop.Size o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int next = 0;
         global::LsMsgPack.IO.MsgPackReader r = c.R;
@@ -4623,11 +4737,12 @@ namespace Shop
         bool little = p.Little;
         int after; // the position after a number, -1 when it is in another format
         global::LsMsgPack.Reading.PropReader prop;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x646957A5UL, 0UL, 0UL, 0x68746469UL)) // "Width"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x646957A5UL, 0UL, 0UL, 0x68746469UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0)) // "Width"
         {
-          at += 6;
+          at += names ? 6 : 1;
           count--;
           next = 1;
           prop = props[0];
@@ -4651,9 +4766,9 @@ namespace Shop
         read0:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x696548A6UL, 0UL, 0UL, 0x74686769UL)) // "Height"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 7, 0x696548A6UL, 0UL, 0UL, 0x74686769UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1)) // "Height"
         {
-          at += 7;
+          at += names ? 7 : 1;
           count--;
           next = 2;
           prop = props[1];
@@ -4782,20 +4897,21 @@ namespace Shop
         byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)
         int at;
         bool names = p.PlainNames;
-        w.Ensure(18 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 0, 2));
+        bool indexes = p.AreIndexes(keys);
+        w.Ensure(names || indexes ? 32 : 18 + global::LsMsgPack.IO.MsgPackRun.KeysLength(keys, 0, 2));
         b = w.Buf;
         at = w.Pos;
         v0 = o.FromDay;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446D6F7246A7UL, 8) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446D6F7246A7UL, 8) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 0) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
           at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
           count++;
         }
         v0 = o.ToDay;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446F54A5UL, 6) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446F54A5UL, 6) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 1) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
           at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
           count++;
         }
@@ -4840,7 +4956,7 @@ namespace Shop
         return at;
       }
 
-      internal static int Entries(global::Shop.Period o, byte[] b, int at, bool filter, byte[][] keys, bool names)
+      internal static int Entries(global::Shop.Period o, byte[] b, int at, bool filter, byte[][] keys, bool names, bool indexes)
       {
         int count = 0;
         int header = at++;
@@ -4848,14 +4964,14 @@ namespace Shop
         v0 = o.FromDay;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446D6F7246A7UL, 8) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446D6F7246A7UL, 8) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 0) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[0]);
           at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
           count++;
         }
         v0 = o.ToDay;
         if (!filter || !(v0 == 0))
         {
-          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446F54A5UL, 6) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
+          at = names ? global::LsMsgPack.IO.MsgPackRun.Block(b, at, 0x7961446F54A5UL, 6) : indexes ? global::LsMsgPack.IO.MsgPackRun.IndexKey(b, at, 1) : global::LsMsgPack.IO.MsgPackRun.Key(b, at, keys[1]);
           at = global::LsMsgPack.IO.MsgPackRun.Int32(b, at, v0, true, false);
           count++;
         }
@@ -4903,9 +5019,10 @@ namespace Shop
         return -1;
       }
 
-      internal static int TryEntries(out global::Shop.Period value, byte[] b, int at, int end, bool little, out int entries)
+      internal static int TryEntries<TKeys>(out global::Shop.Period value, byte[] b, int at, int end, bool little, out int entries) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int after;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         entries = global::LsMsgPack.IO.MsgPackReadRun.ShortMap(b, at, end);
         if (entries < 0)
           goto other;
@@ -4913,9 +5030,9 @@ namespace Shop
         int seen = 0; // the others keep what the constructor gave them
         at++;
         int v0 = default(int);
-        if (left != 0 && global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 8, 0x7961446D6F7246A7UL, 0UL, 0UL, 0x7961446D6F7246A7UL)) // "FromDay"
+        if (left != 0 && (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 8, 0x7961446D6F7246A7UL, 0UL, 0UL, 0x7961446D6F7246A7UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0))) // "FromDay"
         {
-          at += 8;
+          at += names ? 8 : 1;
           left--;
           seen |= 1;
           if ((after = global::LsMsgPack.IO.MsgPackReadRun.Int64(b, at, end, little, out long v)) >= 0 && v >= int.MinValue && v <= int.MaxValue)
@@ -4929,9 +5046,9 @@ namespace Shop
             goto other;
         }
         int v1 = default(int);
-        if (left != 0 && global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x446F54A5UL, 0UL, 0UL, 0x7961446FUL)) // "ToDay"
+        if (left != 0 && (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x446F54A5UL, 0UL, 0UL, 0x7961446FUL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1))) // "ToDay"
         {
-          at += 6;
+          at += names ? 6 : 1;
           left--;
           seen |= 2;
           if ((after = global::LsMsgPack.IO.MsgPackReadRun.Int64(b, at, end, little, out long v)) >= 0 && v >= int.MinValue && v <= int.MaxValue)
@@ -5025,9 +5142,9 @@ namespace Shop
       {
         global::LsMsgPack.IO.MsgPackReader r = c.R;
         int next = 0;
-        global::LsMsgPack.Reading.PropReader[] props = global::LsMsgPack.Generated.GeneratedIO.NamesInOrder(c, plan);
+        global::LsMsgPack.Reading.PropReader[] props = p.KeysInOrder(c, plan, bound, count, out bool names);
         if (props != null)
-          next = ReadNames(c, o, props, ref count, p);
+          next = names ? ReadEntries<global::LsMsgPack.Generated.NameKeys>(c, o, props, ref count, p) : ReadEntries<global::LsMsgPack.Generated.IndexKeys>(c, o, props, ref count, p);
         for (int t = 0; t < count; t++)
         {
           global::LsMsgPack.Reading.PropReader prop;
@@ -5139,7 +5256,7 @@ namespace Shop
         r.Pos = at;
       }
 
-      private int ReadNames(global::LsMsgPack.Reading.ReadContext c, global::Shop.Period o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p)
+      private int ReadEntries<TKeys>(global::LsMsgPack.Reading.ReadContext c, global::Shop.Period o, global::LsMsgPack.Reading.PropReader[] props, ref int count, global::LsMsgPack.Generated.GeneratedReadPlan p) where TKeys : struct, global::LsMsgPack.Generated.IKeys
       {
         int next = 0;
         global::LsMsgPack.IO.MsgPackReader r = c.R;
@@ -5149,11 +5266,12 @@ namespace Shop
         bool little = p.Little;
         int after; // the position after a number, -1 when it is in another format
         global::LsMsgPack.Reading.PropReader prop;
+        bool names = typeof(TKeys) == typeof(global::LsMsgPack.Generated.NameKeys);
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 8, 0x7961446D6F7246A7UL, 0UL, 0UL, 0x7961446D6F7246A7UL)) // "FromDay"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 8, 0x7961446D6F7246A7UL, 0UL, 0UL, 0x7961446D6F7246A7UL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 0)) // "FromDay"
         {
-          at += 8;
+          at += names ? 8 : 1;
           count--;
           next = 1;
           prop = props[0];
@@ -5177,9 +5295,9 @@ namespace Shop
         read0:
         if (count == 0)
           goto finish;
-        if (global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x446F54A5UL, 0UL, 0UL, 0x7961446FUL)) // "ToDay"
+        if (names ? global::LsMsgPack.IO.MsgPackReadRun.KeyIs(b, at, end, 6, 0x446F54A5UL, 0UL, 0UL, 0x7961446FUL) : global::LsMsgPack.IO.MsgPackReadRun.Is(b, at, end, 1)) // "ToDay"
         {
-          at += 6;
+          at += names ? 6 : 1;
           count--;
           next = 2;
           prop = props[1];

@@ -140,6 +140,18 @@ namespace LsMsgPack.IO
       Pos = pos + count;
     }
 
+    /// <summary>
+    /// A key of one byte: the index of a property in the indexed schema, below 128.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void IndexKey(byte key)
+    {
+      Ensure(1);
+      int pos = Pos;
+      Buf[pos] = key;
+      Pos = pos + 1;
+    }
+
     internal void Raw(byte[] bytes, int offset, int count)
     {
       Ensure(count);

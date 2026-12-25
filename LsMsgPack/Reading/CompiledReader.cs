@@ -38,6 +38,11 @@ namespace LsMsgPack.Reading
     void Compile(bool map);
 
     /// <summary>
+    /// Compiles the loop over the keys of maps with the indexed schema (<see cref="CompiledReads.Indexed"/>): the objects <see cref="CompiledReads.InOrder"/> refuses.
+    /// </summary>
+    void CompileLoop();
+
+    /// <summary>
     /// Whether the reader of the layout is compiled (the tests ask).
     /// </summary>
     bool IsCompiled(bool map);
@@ -53,14 +58,21 @@ namespace LsMsgPack.Reading
     internal readonly Serializer Serializer;
 
     /// <summary>
-    /// Maps keyed by names: the key of each property (its name with the header of a string, as the writers write it), null with the indexed schema.
+    /// The keys the reader of maps compares as constants: each property's name with the header of a string, as the writers write it, or with the indexed schema (<see cref="Indexed"/>) its position
+    /// as these options write it. Null when only <see cref="Limit"/> is used.
     /// </summary>
     internal readonly byte[][] Keys;
+
+    /// <summary>
+    /// Maps with the indexed schema: the keys are the positions of the properties, read straight-line when the schema lists them in the plan's order (<see cref="InOrder"/>), otherwise by a loop.
+    /// </summary>
+    internal readonly bool Indexed;
     private readonly PropReader[] _props;
     private readonly bool _atOnce;
     private ICompiledReader _owner;
     private int _positionalAsked;
     private int _mapAsked;
+    private int _loopAsked;
 
     /// <summary>
     /// The array of properties checked last (the plan's own, or its binding to the schema read last) and how many of its positions are the plan's properties in the plan's order.
@@ -80,6 +92,7 @@ namespace LsMsgPack.Reading
     }
 
     /// <param name="atOnce">A layout is compiled when its first object is read, on the calling thread (<see cref="LsMsgPackOptions.CompileReadersAfter"/> 0), otherwise on the thread pool</param>
+    /// <param name="members">Null when only <see cref="Limit"/> is used</param>
     /// <param name="names">Maps are keyed by names (also with <see cref="MsgPackOptions.PropertyNameCaseInsensitive"/>: the keys that are the names are read straight-line, the runtime's loop matches the others)</param>
     internal CompiledReads(Serializer serializer, Type type, CompiledReader.Member[] members, PropReader[] props, bool atOnce, bool names)
     {
@@ -91,6 +104,11 @@ namespace LsMsgPack.Reading
         Keys = new byte[props.Length][];
         for (int t = 0; t < props.Length; t++)
           Keys[t] = CompiledReader.Key(props[t].NameBytes);
+      }
+      else if (members != null)
+      {
+        Indexed = true;
+        Keys = CompiledReader.IndexKeys(serializer, props.Length);
       }
       _props = props;
       _atOnce = atOnce;
@@ -113,6 +131,15 @@ namespace LsMsgPack.Reading
     {
       Order last = _last;
       return ReferenceEquals(last.Props, props) ? last.Limit : Check(props, c);
+    }
+
+    /// <summary>
+    /// <see cref="Indexed"/>: whether the entries of a map can be read straight-line: the schema's entry of the type starts with all of the plan's properties, in the plan's order.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool InOrder(PropReader[] bound, int count, ReadContext c)
+    {
+      return count == 0 || (c.Schema && Limit(bound, c) == _props.Length); // without entries nothing is bound
     }
 
     /// <summary>
@@ -186,6 +213,31 @@ namespace LsMsgPack.Reading
         ThreadPool.UnsafeQueueUserWorkItem(state => ((CompiledReads)state).TryCompile(map), this); // no ExecutionContext: nothing of the caller's is needed or kept
     }
 
+    /// <summary>
+    /// The loop of maps with the indexed schema is compiled when the first object needs it (as <see cref="Ask"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal void AskLoop()
+    {
+      if (Interlocked.Exchange(ref _loopAsked, 1) != 0)
+        return;
+      if (_atOnce)
+        TryCompileLoop();
+      else
+        ThreadPool.UnsafeQueueUserWorkItem(state => ((CompiledReads)state).TryCompileLoop(), this);
+    }
+
+    private void TryCompileLoop()
+    {
+      try
+      {
+        _owner.CompileLoop();
+      }
+      catch (Exception) // as TryCompile
+      {
+      }
+    }
+
     private void TryCompile(bool map)
     {
       try
@@ -218,6 +270,7 @@ namespace LsMsgPack.Reading
     private readonly CompiledReads _reads;
     private CompiledReadPositional<T> _positional;
     private CompiledReadMap<T> _map;
+    private CompiledReadMap<T> _loop; // CompiledReads.Indexed
 
     public CompiledObjectReader(CompiledReads reads) : base(null, null, GeneratedCapabilities.ReadPositional | GeneratedCapabilities.ReadPositionalNil | GeneratedCapabilities.ReadMap | GeneratedCapabilities.ReadFormats)
     {
@@ -228,10 +281,15 @@ namespace LsMsgPack.Reading
     public void Compile(bool map)
     {
       if (map)
-        _map = _reads.Keys is null ? CompiledReader.Map<CompiledReadMap<T>>(_reads.Type, false, _reads.Members) : CompiledReader.Names<CompiledReadMap<T>>(_reads.Serializer, _reads.Type, false, _reads.Members, _reads.Keys);
+        _map = CompiledReader.InSequence<CompiledReadMap<T>>(_reads, false);
       else
         _positional = CompiledReader.Positional<CompiledReadPositional<T>>(_reads.Serializer, _reads.Type, false, _reads.Members);
       _reads.Compiled(map);
+    }
+
+    public void CompileLoop()
+    {
+      _loop = CompiledReader.Map<CompiledReadMap<T>>(_reads.Type, false, _reads.Members);
     }
 
     public bool IsCompiled(bool map)
@@ -258,9 +316,16 @@ namespace LsMsgPack.Reading
     internal override bool ReadMapBoxed(ReadContext c, object target, ReadPlan plan, PropReader[] bound, int count, GeneratedReadPlan p)
     {
       CompiledReadMap<T> map = _map;
+      if (_reads.Indexed && !_reads.InOrder(bound, count, c))
+      {
+        map = _loop;
+        if (map is null)
+          _reads.AskLoop();
+      }
+      else if (map is null)
+        _reads.Ask(true);
       if (map is null)
       {
-        _reads.Ask(true);
         return CompiledReader.Entries(c, target, plan, bound, count);
       }
       return map(c, Unsafe.As<T>(target), plan, bound, count, p);
@@ -290,6 +355,7 @@ namespace LsMsgPack.Reading
     private readonly CompiledReads _reads;
     private CompiledRefReadPositional<T> _positional;
     private CompiledRefReadMap<T> _map;
+    private CompiledRefReadMap<T> _loop; // CompiledReads.Indexed
 
     public CompiledStructReader(CompiledReads reads) : base(null, null, GeneratedCapabilities.ReadPositional | GeneratedCapabilities.ReadPositionalNil | GeneratedCapabilities.ReadMap | GeneratedCapabilities.ReadFormats)
     {
@@ -301,10 +367,15 @@ namespace LsMsgPack.Reading
     public void Compile(bool map)
     {
       if (map)
-        _map = _reads.Keys is null ? CompiledReader.Map<CompiledRefReadMap<T>>(_reads.Type, true, _reads.Members) : CompiledReader.Names<CompiledRefReadMap<T>>(_reads.Serializer, _reads.Type, true, _reads.Members, _reads.Keys);
+        _map = CompiledReader.InSequence<CompiledRefReadMap<T>>(_reads, true);
       else
         _positional = CompiledReader.Positional<CompiledRefReadPositional<T>>(_reads.Serializer, _reads.Type, true, _reads.Members);
       _reads.Compiled(map);
+    }
+
+    public void CompileLoop()
+    {
+      _loop = CompiledReader.Map<CompiledRefReadMap<T>>(_reads.Type, true, _reads.Members);
     }
 
     public bool IsCompiled(bool map)
@@ -331,9 +402,16 @@ namespace LsMsgPack.Reading
     public override bool ReadMap(ReadContext c, ref T target, ReadPlan plan, PropReader[] bound, int count, GeneratedReadPlan p)
     {
       CompiledRefReadMap<T> map = _map;
+      if (_reads.Indexed && !_reads.InOrder(bound, count, c))
+      {
+        map = _loop;
+        if (map is null)
+          _reads.AskLoop();
+      }
+      else if (map is null)
+        _reads.Ask(true);
       if (map is null)
       {
-        _reads.Ask(true);
         return CompiledReader.Entries(c, ref target, plan, bound, count);
       }
       return map(c, ref target, plan, bound, count, p);
@@ -351,6 +429,7 @@ namespace LsMsgPack.Reading
     private readonly ConstructorPlan _plan;
     private CompiledReadArguments _positional;
     private CompiledReadMap<ConstructorValues> _map;
+    private CompiledReadMap<ConstructorValues> _loop; // CompiledReads.Indexed
 
     public CompiledValuesReader(CompiledReads reads, ConstructorPlan plan) : base(null, null, GeneratedCapabilities.ReadPositional | GeneratedCapabilities.ReadPositionalNil | GeneratedCapabilities.ReadMap | GeneratedCapabilities.ReadFormats)
     {
@@ -362,10 +441,15 @@ namespace LsMsgPack.Reading
     public void Compile(bool map)
     {
       if (map)
-        _map = _reads.Keys is null ? CompiledReader.Map<CompiledReadMap<ConstructorValues>>(_reads.Type, false, _reads.Members, _plan) : CompiledReader.Names<CompiledReadMap<ConstructorValues>>(_reads.Serializer, _reads.Type, false, _reads.Members, _reads.Keys, _plan);
+        _map = CompiledReader.InSequence<CompiledReadMap<ConstructorValues>>(_reads, false, _plan);
       else
         _positional = CompiledReader.Positional<CompiledReadArguments>(_reads.Serializer, _reads.Type, false, _reads.Members, _plan);
       _reads.Compiled(map);
+    }
+
+    public void CompileLoop()
+    {
+      _loop = CompiledReader.Map<CompiledReadMap<ConstructorValues>>(_reads.Type, false, _reads.Members, _plan);
     }
 
     public bool IsCompiled(bool map)
@@ -392,9 +476,16 @@ namespace LsMsgPack.Reading
     internal override bool ReadMapBoxed(ReadContext c, object target, ReadPlan plan, PropReader[] bound, int count, GeneratedReadPlan p)
     {
       CompiledReadMap<ConstructorValues> map = _map;
+      if (_reads.Indexed && !_reads.InOrder(bound, count, c))
+      {
+        map = _loop;
+        if (map is null)
+          _reads.AskLoop();
+      }
+      else if (map is null)
+        _reads.Ask(true);
       if (map is null)
       {
-        _reads.Ask(true);
         return CompiledReader.Entries(c, target, plan, bound, count);
       }
       return map(c, Unsafe.As<ConstructorValues>(target), plan, bound, count, p);
@@ -419,14 +510,14 @@ namespace LsMsgPack.Reading
   /// <summary>
   /// Readers compiled per <see cref="ReadPlan"/> at runtime (<see cref="LsMsgPackOptions.CompileReadersAfter"/>): the code of the source generator's readers as expression trees, so the per property
   /// costs of the runtime's plans go for the values of simple types (a virtual call and a setter delegate per property: <see cref="PropReader{TTarget, TValue}"/>). The counterpart of the compiled writers (CompiledWriter).
-  /// <para>Per plan. Arrays are read straight-line: position t is the plan's property t (see <see cref="CompiledReads.Limit"/>). Maps with the indexed schema by a loop over the keys with a switch over
-  /// the plan's properties (<see cref="PropReader.CompiledId"/>), as the generated code. Maps keyed by names straight-line, each key compared with the next property's name as constants
-  /// (<see cref="Names{TDelegate}"/>; also with PropertyNameCaseInsensitive: a key that is a property's name sets that property in the runtime's loop too, the first other key goes to it with its rules).
+  /// <para>Per plan. Arrays are read straight-line: position t is the plan's property t (see <see cref="CompiledReads.Limit"/>). Maps with the indexed schema too when it has the properties in the plan's
+  /// order, otherwise by a loop over the keys with a switch over the plan's properties (<see cref="PropReader.CompiledId"/>). Maps keyed by names straight-line, each key compared with the next property's name as constants
+  /// (<see cref="InSequence{TDelegate}"/>; also with PropertyNameCaseInsensitive: a key that is a property's name sets that property in the runtime's loop too, the first other key goes to it with its rules).
   /// Invoices, A/B on .NET 8: arrays 5.7 -> 4.4 ms,
   /// maps with the schema 5.7 -> 5.3 ms, with names 6.8-6.9 -> 4.7 ms (a loop over the keys with the names compared inline: 6.7 ms; a call per key: 7.9 ms).</para>
   /// <para>A value is read here when it is in the format the reader of its type reads directly (the same calls as that reader makes), otherwise the property's reader reads it from where it starts:
   /// the same values, conversions and errors. Properties of other types (objects, collections...) and the ones without a setter this code can call are read by their readers.</para>
-  /// <para>Arrays and maps keyed by names have the position in a local (<see cref="MsgPackReadRun"/>), and read small objects of only numbers within the object that has them (<see cref="Nested"/>).</para>
+  /// <para>The straight-line readers have the position in a local (<see cref="MsgPackReadRun"/>), and read small objects of only numbers within the object that has them (<see cref="Nested"/>).</para>
   /// </summary>
   internal static class CompiledReader
   {
@@ -520,7 +611,7 @@ namespace LsMsgPack.Reading
     {
       internal Type Type;
       internal Member[] Members;
-      internal byte[][] Keys; // maps keyed by names, null with the indexed schema
+      internal byte[][] Keys; // of maps: the names, or the positions with the indexed schema
       internal ConstructorInfo Constructor; // null for a struct (its default)
       internal NestedBinding Binding; // null without the indexed schema
 
@@ -604,7 +695,10 @@ namespace LsMsgPack.Reading
         nested.Members[t] = member;
       }
       if (serializer.Options._useIndexedSchema)
+      {
         nested.Binding = new NestedBinding(serializer, type, infos.Length);
+        nested.Keys = IndexKeys(serializer, infos.Length);
+      }
       else
       {
         nested.Keys = new byte[infos.Length][];
@@ -886,7 +980,8 @@ namespace LsMsgPack.Reading
     }
 
     /// <summary>
-    /// The entries of a map with the indexed schema (what ObjectReader.Read's loop and the generated ReadMap do): a loop over the keys with a switch over the properties, as the generated code has it.
+    /// The entries of a map with the indexed schema that lists the properties in another order than the plan's, or not all of them (<see cref="CompiledReads.InOrder"/>), as ObjectReader.Read's loop
+    /// and the generated ReadMap: a loop over the keys with a switch over the properties, as the generated code has it.
     /// A key that is an index into the schema as the writers write it (a positive fixint) is read here, any other key by <see cref="GeneratedIO.TryReadKey"/>: with that call per key
     /// maps were read slower than by the runtime's loop, where the JIT inlines the key's code.
     /// </summary>
@@ -968,18 +1063,22 @@ namespace LsMsgPack.Reading
     }
 
     /// <summary>
-    /// The entries of a map keyed by names, straight-line: the code of property t reads the next entry when its key is the name of property t (the writers write the keys in the plan's order,
+    /// The entries of a map, straight-line (keyed by names, or by the positions of the indexed schema: <see cref="CompiledReads.Indexed"/>): the code of property t reads the next entry when its key is the key of property t (the writers write the keys in the plan's order,
     /// FilterDefaultValues leaves some out), the key compared as constants (<see cref="GeneratedIO.KeyIs"/>: no call and no loop per key; the source generator writes the same code). The entries after the first key that is not the next property's
     /// (another order, a property this class does not have, another string header, a key that makes the object be read again) are read by the runtime's loop (<see cref="Entries(ReadContext, object, ReadPlan, PropReader[], int, int)"/>).
     /// </summary>
-    /// <param name="keys">The key of each property (<see cref="Key"/>)</param>
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = Reason)]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = Reason)]
     /// <param name="withValues">The type is created by this constructor with values (<see cref="CreateWithValues"/>): created when the last entry is read here, otherwise the values go to the
     /// runtime's loop with the entries left. Null otherwise</param>
-    internal static TDelegate Names<TDelegate>(Serializer serializer, Type type, bool byRef, Member[] members, byte[][] keys, ConstructorPlan withValues = null) where TDelegate : Delegate
+    internal static TDelegate InSequence<TDelegate>(CompiledReads reads, bool byRef, ConstructorPlan withValues = null) where TDelegate : Delegate
     {
+      Serializer serializer = reads.Serializer;
+      Type type = reads.Type;
+      Member[] members = reads.Members;
+      byte[][] keys = reads.Keys; // of each property (Key, IndexKeys)
+      bool names = !reads.Indexed;
       Builder b = new Builder(type, byRef, members, withValues, serializer);
       ParameterExpression plan = Expression.Parameter(typeof(ReadPlan), "plan");
       ParameterExpression bound = Expression.Parameter(typeof(PropReader[]), "bound");
@@ -998,7 +1097,8 @@ namespace LsMsgPack.Reading
       if (b.Arguments)
         body.Add(b.InitArguments());
       body.Add(Expression.Assign(next, Expression.Constant(0)));
-      body.Add(Expression.IfThen(Expression.Field(b.C, nameof(ReadContext.Schema)), Expression.Return(end, Expression.Call(entries, b.C, b.O, plan, bound, count, next)))); // not data this code is compiled for (nothing read: no values to hand over)
+      if (names) // (CompiledReads.InOrder looked at it)
+        body.Add(Expression.IfThen(Expression.Field(b.C, nameof(ReadContext.Schema)), Expression.Return(end, Expression.Call(entries, b.C, b.O, plan, bound, count, next)))); // not data this code is compiled for (nothing read: no values to hand over)
       b.Start(body);
       for (int t = 0; t < members.Length; t++)
       {
@@ -1006,7 +1106,7 @@ namespace LsMsgPack.Reading
         body.Add(Expression.IfThen(b.KeyIs(b.At, keys[t]), Expression.Block(typeof(void),
           Expression.AddAssign(b.At, Expression.Constant(keys[t].Length)),
           Expression.PreDecrementAssign(count),
-          Expression.Assign(next, Expression.Constant(t + 1)),
+          names ? (Expression)Expression.Assign(next, Expression.Constant(t + 1)) : Expression.Empty(), // where the search for the next name starts
           Expression.Block(typeof(void), b.RunEntry(t, Expression.ArrayIndex(props, Expression.Constant(t)))))));
       }
       body.Add(Expression.Label(finish));
@@ -1050,6 +1150,17 @@ namespace LsMsgPack.Reading
       }
       Buffer.BlockCopy(name, 0, key, header, name.Length);
       return key;
+    }
+
+    /// <summary>
+    /// The keys of maps with the indexed schema: the positions, as the writers write them with these options.
+    /// </summary>
+    internal static byte[][] IndexKeys(Serializer serializer, int count)
+    {
+      byte[][] keys = new byte[count][];
+      for (int t = 0; t < count; t++)
+        keys[t] = serializer.EncodeKey(t);
+      return keys;
     }
 
     /// <summary>
@@ -1339,7 +1450,7 @@ namespace LsMsgPack.Reading
 
       #region The position in a local
 
-      // The readers of arrays and of maps keyed by names have the buffer, the position and the end of the data in locals (MsgPackReadRun): a number is read without a call and a load and store of the
+      // The straight-line readers of arrays and maps have the buffer, the position and the end of the data in locals (MsgPackReadRun): a number is read without a call and a load and store of the
       // reader's position. What reads through the reader (strings, other types, values in other formats) gets the position stored before and loads it after.
 
       private readonly Serializer _serializer;
@@ -1569,12 +1680,11 @@ namespace LsMsgPack.Reading
             body.Add(Expression.Assign(seen = NestedLocal("seen" + path, typeof(int)), Expression.Constant(0)));
         }
         else
-        {
           body.Add(Expression.IfThen(Expression.Not(Expression.Call(typeof(MsgPackReadRun).GetMethod(nameof(MsgPackReadRun.Is)), _buffer, at, _end, Expression.Constant((byte)(0x90 | members.Length)))), Expression.Goto(otherwise)));
-          if (nested.Binding != null)
-            body.Add(Expression.IfThen(Expression.Not(Expression.Call(Expression.Constant(nested.Binding), typeof(NestedBinding).GetMethod(nameof(NestedBinding.InOrder), BindingFlags.Instance | BindingFlags.NonPublic), C)), Expression.Goto(otherwise)));
+        if (nested.Binding != null)
+          body.Add(Expression.IfThen(Expression.Not(Expression.Call(Expression.Constant(nested.Binding), typeof(NestedBinding).GetMethod(nameof(NestedBinding.InOrder), BindingFlags.Instance | BindingFlags.NonPublic), C)), Expression.Goto(otherwise)));
+        if (!map)
           counts.Add(Expression.Constant(members.Length));
-        }
         body.Add(Expression.PreIncrementAssign(at));
 
         // A struct is a local itself: what was set in it when the value is read again after all is lost

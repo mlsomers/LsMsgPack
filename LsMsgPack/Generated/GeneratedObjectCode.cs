@@ -571,6 +571,23 @@ namespace LsMsgPack.Generated
     }
 
     /// <summary>
+    /// Whether the keys of a map are the positions of the properties (<see cref="ObjectPlan.IndexKeys"/>: the indexed schema without custom ids), which the generated code has as constants: one byte below 128, so not with DynamicallyCompact off.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool AreIndexes(byte[][] keys)
+    {
+      return ReferenceEquals(keys, _indexKeys);
+    }
+
+    private byte[][] _indexKeys;
+
+    internal void SetIndexes(byte[][] keys)
+    {
+      if (keys.Length > 0 && keys[0].Length == 1) // DynamicallyCompact = false writes them longer
+        _indexKeys = keys;
+    }
+
+    /// <summary>
     /// Whether the generated code writes the value at the position, an object of only numbers, within this one (array layout): when these options write its type by the same context's unrolled code
     /// and nothing else (<see cref="Serializer.WritesPlainly"/>). Does what the runtime does before the values (the type's place in the schema, the depth), so only for a value that is written.
     /// </summary>
@@ -585,6 +602,18 @@ namespace LsMsgPack.Generated
         c.BeginNested(plan);
       c.CheckNested(1);
       return true;
+    }
+
+    /// <summary>
+    /// <see cref="Nested"/> for the map layout.
+    /// </summary>
+    /// <param name="indexes"><see cref="AreIndexes"/></param>
+    /// <inheritdoc cref="NestedKeys(int, WriteContext, out bool)"/>
+    public byte[][] NestedKeys(int position, WriteContext c, out bool plainNames, out bool indexes)
+    {
+      byte[][] keys = NestedKeys(position, c, out plainNames);
+      indexes = keys != null && ReferenceEquals(keys, _values[position].Nested.IndexKeys);
+      return keys;
     }
 
     /// <summary>
@@ -642,6 +671,31 @@ namespace LsMsgPack.Generated
     public bool Runtime(int position, WriteContext c, object target, byte[] key, FullPropertyInfo info)
     {
       return _props[position].Write(c, target, key, info);
+    }
+
+    /// <summary>
+    /// The entries of a map by the runtime's writers: keys other than the ones a compiled writer has as constants.
+    /// </summary>
+    /// <returns>The number of entries written</returns>
+    internal int RuntimeEntries(WriteContext c, object target, byte[][] keys, FullPropertyInfo[] infos)
+    {
+      int count = 0;
+      for (int t = 0; t < _props.Length; t++)
+        if (_props[t].Write(c, target, keys[t], infos[t]))
+          count++;
+      return count;
+    }
+
+    /// <summary>
+    /// <see cref="RuntimeEntries(WriteContext, object, byte[][], FullPropertyInfo[])"/> for a struct by reference.
+    /// </summary>
+    internal int RuntimeEntries<T>(WriteContext c, ref T target, byte[][] keys, FullPropertyInfo[] infos)
+    {
+      int count = 0;
+      for (int t = 0; t < _props.Length; t++)
+        if (Runtime(t, c, ref target, keys[t], infos[t]))
+          count++;
+      return count;
     }
 
     /// <summary>
@@ -730,6 +784,7 @@ namespace LsMsgPack.Generated
     private readonly FullPropertyInfo[] _infos;
     private readonly CompiledReads _order;
     private readonly int _predicted;
+    private readonly PropReader[] _inOrder; // the properties when they are all of GeneratedObjectCode.UnrolledIds in that order, null otherwise
     private readonly NestedState[] _nested;
 
     /// <summary>
@@ -764,6 +819,8 @@ namespace LsMsgPack.Generated
       _infos = infos;
       _order = new CompiledReads(serializer, type, null, props, false, false); // only for its Limit
       _predicted = predicted;
+      if (predicted == props.Length && predicted == code.UnrolledIds.Length)
+        _inOrder = props;
       _nested = new NestedState[props.Length];
     }
 
@@ -778,6 +835,20 @@ namespace LsMsgPack.Generated
     }
 
     /// <summary>
+    /// The plan's properties when the entries of a map may be read straight-line by the generated <see cref="GeneratedObjectCode{T}.ReadMap"/>: keyed by names
+    /// (<see cref="GeneratedIO.NamesInOrder"/>), or with the indexed schema by their positions, when the schema's entry of the type starts with all of them in the predicted order.
+    /// </summary>
+    /// <param name="names">Whether the keys are names, otherwise positions</param>
+    /// <returns>null: the keys are read by the loop</returns>
+    public PropReader[] KeysInOrder(ReadContext c, ReadPlan plan, PropReader[] bound, int count, out bool names)
+    {
+      names = !c.Schema;
+      if (names)
+        return plan.NamesInOrder;
+      return count != 0 && _inOrder != null && _order.Limit(bound, c) == _predicted ? _inOrder : null; // without entries nothing is bound
+    }
+
+    /// <summary>
     /// Whether the generated code may read the value at the position, an object of only numbers, within this one (array layout): when these options read its type by the same context's code and nothing
     /// else (<see cref="Serializer.ReadsPlainly"/>), its items are in the predicted order and it is not too deep (its reader gives the error).
     /// </summary>
@@ -788,10 +859,12 @@ namespace LsMsgPack.Generated
     }
 
     /// <summary>
-    /// <see cref="NestedItems"/> for a map keyed by names.
+    /// <see cref="NestedItems"/> for a map (keyed by names, or by positions with the indexed schema).
     /// </summary>
     public bool NestedEntries(int position, ReadContext c)
     {
+      if (c.Schema)
+        return NestedItems(position, c);
       return (_nested[position] ?? FindNested(position)).Entries && c.Depth < c.R.MaxDepth;
     }
 
@@ -821,6 +894,27 @@ namespace LsMsgPack.Generated
       _nested[position] = state;
       return state;
     }
+  }
+
+  /// <summary>
+  /// The kind of keys of a map the generated code reads straight-line, as a type argument (<see cref="NameKeys"/> or <see cref="IndexKeys"/>): the compilers make a copy of the code for each, without a test
+  /// per key (one test per key made generated code read names 16% slower).
+  /// </summary>
+  [EditorBrowsable(EditorBrowsableState.Never)]
+  public interface IKeys
+  {
+  }
+
+  /// <summary>The names of the properties.</summary>
+  [EditorBrowsable(EditorBrowsableState.Never)]
+  public struct NameKeys : IKeys
+  {
+  }
+
+  /// <summary>The positions of the properties in the indexed schema.</summary>
+  [EditorBrowsable(EditorBrowsableState.Never)]
+  public struct IndexKeys : IKeys
+  {
   }
 
   /// <summary>

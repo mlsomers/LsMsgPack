@@ -9,6 +9,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace LsMsgPack.Writing
 {
@@ -62,6 +63,11 @@ namespace LsMsgPack.Writing
 
     public override int Write(WriteContext c, T value, byte[][] keys, FullPropertyInfo[] infos, GeneratedWritePlan p, out int end)
     {
+      if (keys != null && !CompiledWriter.HasKeys(p, keys))
+      {
+        end = 0; // only for trimmed arrays
+        return p.RuntimeEntries(c, value, keys, infos);
+      }
       CompiledWrite<T> write = keys != null
         ? _map ?? (_map = CompiledWriter.Write<CompiledWrite<T>>(typeof(T), false, Members, _properties, _calls, p, true)) // also the maps of the array layout: a collection with SerializeProperties
         : _items;
@@ -70,6 +76,8 @@ namespace LsMsgPack.Writing
 
     public override int WriteUnrolledMap(WriteContext c, T value, byte[][] keys, FullPropertyInfo[] infos, GeneratedWritePlan p)
     {
+      if (!CompiledWriter.HasKeys(p, keys))
+        return p.RuntimeEntries(c, value, keys, infos);
       CompiledWrite<T> write = _map ?? (_map = CompiledWriter.Write<CompiledWrite<T>>(typeof(T), false, Members, _properties, _calls, p, true)); // also the maps of the array layout: a collection with SerializeProperties
       return write(c, value, keys, infos, p, out int end);
     }
@@ -109,6 +117,11 @@ namespace LsMsgPack.Writing
 
     public override int Write(WriteContext c, ref T value, byte[][] keys, FullPropertyInfo[] infos, GeneratedWritePlan p, out int end)
     {
+      if (keys != null && !CompiledWriter.HasKeys(p, keys))
+      {
+        end = 0; // only for trimmed arrays
+        return p.RuntimeEntries(c, ref value, keys, infos);
+      }
       CompiledRefWrite<T> write = keys != null
         ? _map ?? (_map = CompiledWriter.Write<CompiledRefWrite<T>>(typeof(T), true, Members, _properties, null, p, true))
         : _items;
@@ -117,6 +130,8 @@ namespace LsMsgPack.Writing
 
     public override int WriteUnrolledMap(WriteContext c, ref T value, byte[][] keys, FullPropertyInfo[] infos, GeneratedWritePlan p)
     {
+      if (!CompiledWriter.HasKeys(p, keys))
+        return p.RuntimeEntries(c, ref value, keys, infos);
       CompiledRefWrite<T> write = _map ?? (_map = CompiledWriter.Write<CompiledRefWrite<T>>(typeof(T), true, Members, _properties, null, p, true)); // also the maps of the array layout: a collection with SerializeProperties
       return write(c, ref value, keys, infos, p, out int end);
     }
@@ -199,6 +214,25 @@ namespace LsMsgPack.Writing
       for (int t = 0; t < count; t++)
         positions[t] = t;
       return positions;
+    }
+
+    /// <summary>
+    /// The keys the map writer of a plan has as constants: the names, or with the indexed schema the positions (<see cref="ObjectPlan.IndexKeys"/>). Null with custom property ids, which are only known per call.
+    /// </summary>
+    internal static byte[][] KeysOf(ObjectPlan plan, Serializer serializer)
+    {
+      return plan.NameKeys ?? (serializer.CustomPropertyIds ? null : plan.IndexKeys);
+    }
+
+    /// <summary>
+    /// Whether the keys of a map are the ones its writer has as constants (<see cref="KeysOf"/>), or it takes them from the array.
+    /// The session of a cached schema gives <see cref="ObjectPlan.IndexKeys"/> itself when its ids are the positions (<see cref="Serializer.SessionKeys"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool HasKeys(GeneratedWritePlan p, byte[][] keys)
+    {
+      ObjectPlan plan = p.CompiledFor;
+      return ReferenceEquals(keys, plan.IndexKeys) || ReferenceEquals(keys, plan.NameKeys) || p.Serializer.CustomPropertyIds;
     }
 
     /// <returns>The code for the plan's properties (without compiled writers yet: <see cref="ICompiledCode.Compile"/>), null when this type is not compiled</returns>
@@ -321,7 +355,7 @@ namespace LsMsgPack.Writing
       if (trim)
         body.Add(Expression.Assign(last, Expression.Constant(0)));
       int[] ids = plan.Ids;
-      if (map && plan.CompiledFor.NameKeys != null)
+      if (map && KeysOf(plan.CompiledFor, plan.Serializer) != null)
       {
         b.Items(body, keys, count);
         ids = new int[0]; // written
@@ -493,11 +527,23 @@ namespace LsMsgPack.Writing
         ParameterExpression v = Value(member.PropertyType);
         Expression written = key is ConstantExpression // the constant null: an array item
           ? Expression.Block(WriteValue(member, v, null), Expression.Constant(true))
-          : Expression.Block(Expression.Call(W, nameof(MsgPackWriter.Raw), null, key), WriteValue(member, v, null), Expression.Constant(true));
+          : Expression.Block(PutKey(position, key), WriteValue(member, v, null), Expression.Constant(true));
         Expression leftOut = LeftOut(id, member, v, key is ConstantExpression);
         if (leftOut != null)
           written = Expression.Condition(leftOut, Expression.Constant(false), written);
         return Expression.Block(Expression.Assign(v, Get(id)), written);
+      }
+
+      /// <summary>
+      /// The key of a map entry outside a run: an index below 128 as a constant, others copied.
+      /// </summary>
+      [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
+      private Expression PutKey(int position, Expression key)
+      {
+        byte[][] constants = _plan.CompiledFor.NameKeys != null ? null : KeysOf(_plan.CompiledFor, _plan.Serializer);
+        if (constants != null && constants[position].Length == 1)
+          return Expression.Call(W, typeof(MsgPackWriter).GetMethod(nameof(MsgPackWriter.IndexKey)), Expression.Constant(constants[position][0]));
+        return Expression.Call(W, nameof(MsgPackWriter.Raw), null, key);
       }
 
       /// <summary>
@@ -536,7 +582,7 @@ namespace LsMsgPack.Writing
       private Expression _compact, _little;
 
       /// <summary>
-      /// All items of an untrimmed array, or all entries of a map keyed by names: the plan's <see cref="ObjectPlan.NameKeys"/>, constants here.
+      /// All items of an untrimmed array, or all entries of a map whose keys are constants here (<see cref="KeysOf"/>).
       /// </summary>
       /// <param name="keys">The keys parameter of a map, null for an array</param>
       /// <param name="count">Counts the entries of a map</param>
@@ -544,11 +590,12 @@ namespace LsMsgPack.Writing
       {
         int[] ids = _plan.Ids;
         ObjectPlan plan = _plan.CompiledFor;
+        byte[][] constants = keys is null ? null : KeysOf(plan, _plan.Serializer);
         Nested[] nested = new Nested[ids.Length];
         int[] sizes = new int[ids.Length];
         for (int t = ids.Length - 1; t >= 0; t--)
         {
-          if (ids[t] < 0 || !_members[ids[t]].CanWrite || (keys != null && plan.NameKeys[t].Length > MaxKey))
+          if (ids[t] < 0 || !_members[ids[t]].CanWrite || (keys != null && constants[t].Length > MaxKey))
             continue;
           if (_members[ids[t]].Kind == GeneratedKind.None)
           {
@@ -558,7 +605,7 @@ namespace LsMsgPack.Writing
           else
             sizes[t] = MaxSize(_members[ids[t]]);
           if (sizes[t] > 0 && keys != null)
-            sizes[t] += plan.NameKeys[t].Length;
+            sizes[t] += constants[t].Length;
         }
 
         for (int t = 0; t < ids.Length;)
@@ -566,7 +613,7 @@ namespace LsMsgPack.Writing
           int end = t, size = keys is null ? 0 : KeySlack;
           while (end < ids.Length && sizes[end] > 0)
             size += sizes[end++];
-          if (end - t < 2 && (end == t || nested[t] is null)) // not a number, or one on its own
+          if (end - t < 2 && (end == t || (nested[t] is null && (keys is null || plan.NameKeys != null)))) // not a number, or one on its own (with an index as its key: two values to reserve space for)
           {
             body.Add(keys is null ? Item(t, ids[t]) : Entry(t, keys, count));
             t++;
@@ -577,7 +624,7 @@ namespace LsMsgPack.Writing
           for (; t < end; t++)
           {
             size -= sizes[t];
-            byte[] key = keys is null ? null : plan.NameKeys[t];
+            byte[] key = keys is null ? null : constants[t];
             if (nested[t] != null)
               NestedItem(body, t, nested[t], size, key, keys, count);
             else
@@ -607,6 +654,11 @@ namespace LsMsgPack.Writing
       /// </summary>
       private void PutKey(List<Expression> body, byte[] key)
       {
+        if (key.Length == 1)
+        {
+          body.Add(Put(nameof(MsgPackRun.IndexKey), Expression.Constant(key[0])));
+          return;
+        }
         for (int t = 0; t < key.Length; t += 8)
         {
           byte[] block = new byte[8];
@@ -813,11 +865,12 @@ namespace LsMsgPack.Writing
         if (nested.MaxSize > MaxNestedSize)
           return null;
         nested.Plan = serializer.Plan(type, names); // only numbers below it
+        byte[][] keys = map ? KeysOf(nested.Plan, serializer) : null;
         for (int t = 0; t < infos.Length && map; t++)
         {
-          if (nested.Plan.NameKeys[t].Length > MaxKey)
+          if (keys[t].Length > MaxKey)
             return null;
-          nested.MaxSize += nested.Plan.NameKeys[t].Length;
+          nested.MaxSize += keys[t].Length;
         }
         return type.IsValueType && !nested.Plan.ByRef ? null : nested;
       }
@@ -833,20 +886,44 @@ namespace LsMsgPack.Writing
       /// <param name="key">The key of a map entry, null for an array item</param>
       private void NestedItem(List<Expression> body, int position, Nested nested, int rest, byte[] key, Expression keys, ParameterExpression count)
       {
+        if (key is null || nested.Plan.NameKeys != null)
+        {
+          NestedItem(body, position, nested, rest, key, keys, count, null);
+          return;
+        }
+
+        // The indexed schema gives the ids per call: should they be others than the constants here (WriteContext.BeginNestedMap), the handler writes the value, from its key on
+        ParameterExpression start = Counter("start", 0);
+        LabelTarget others = Expression.Label("others");
+        LabelTarget done = Expression.Label("done");
+        body.Add(Expression.Assign(start, _at));
+        NestedItem(body, position, nested, rest, key, keys, count, others);
+        body.Add(Expression.Goto(done));
+        body.Add(Expression.Label(others));
+        body.Add(Expression.Assign(_at, start));
+        body.Add(EndRun());
+        body.Add(Entry(position, keys, count));
+        body.Add(Reserve(rest));
+        body.Add(Expression.Label(done));
+      }
+
+      /// <param name="others">Where the code goes when the keys are not the constants, null where they always are (names, arrays)</param>
+      private void NestedItem(List<Expression> body, int position, Nested nested, int rest, byte[] key, Expression keys, ParameterExpression count, LabelTarget others)
+      {
         ParameterExpression v = Value(nested.Type);
         body.Add(Expression.Assign(v, Get(_plan.Ids[position])));
         if (nested.Type.IsValueType)
         {
-          PutItem(body, IsDefault(nested, v), NestedValue(nested, v), key, count);
+          PutItem(body, IsDefault(nested, v), NestedValue(nested, v, others), key, count);
           return;
         }
 
         Expression isNull = Expression.Equal(v, Expression.Constant(null, v.Type));
         List<Expression> item = new List<Expression>();
         if (key is null || _filter)
-          PutItem(item, isNull, NestedValue(nested, v), key, count);
+          PutItem(item, isNull, NestedValue(nested, v, others), key, count);
         else
-          PutItem(item, null, Expression.IfThenElse(isNull, Put(nameof(MsgPackRun.Nil)), NestedValue(nested, v)), key, count);
+          PutItem(item, null, Expression.IfThenElse(isNull, Put(nameof(MsgPackRun.Nil)), NestedValue(nested, v, others)), key, count);
         if (nested.Type.IsSealed)
         {
           body.AddRange(item);
@@ -870,10 +947,12 @@ namespace LsMsgPack.Writing
       /// What ObjectPlan.WriteStruct, Write and WriteArray do.
       /// </summary>
       [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reason)]
-      private Expression NestedValue(Nested nested, ParameterExpression v)
+      private Expression NestedValue(Nested nested, ParameterExpression v, LabelTarget others)
       {
         List<Expression> body = new List<Expression>();
-        if (nested.Plan.NameKeys is null) // the type gets its place in the schema here
+        if (others != null)
+          body.Add(Expression.IfThen(Expression.Not(Expression.Call(C, nameof(WriteContext.BeginNestedMap), null, Expression.Constant(nested.Plan))), Expression.Goto(others)));
+        else if (nested.Plan.NameKeys is null) // the type gets its place in the schema here
           body.Add(Expression.Call(C, nameof(WriteContext.BeginNested), null, Expression.Constant(nested.Plan)));
         body.Add(Expression.Call(C, nameof(WriteContext.CheckNested), null, Expression.Constant(nested.Level)));
         ParameterExpression header = null, count = null; // of a map: patched when the entries are counted
@@ -887,9 +966,10 @@ namespace LsMsgPack.Writing
         }
         else
           body.Add(Put(nameof(MsgPackRun.ShortArray), Expression.Constant(nested.Members.Length)));
+        byte[][] keys = nested.Map ? KeysOf(nested.Plan, _plan.Serializer) : null;
         for (int t = 0; t < nested.Members.Length; t++)
         {
-          byte[] key = nested.Map ? nested.Plan.NameKeys[t] : null;
+          byte[] key = nested.Map ? keys[t] : null;
           Expression get = Expression.MakeMemberAccess(v, nested.Properties[t]);
           if (nested.Objects[t] is null)
           {
@@ -898,7 +978,7 @@ namespace LsMsgPack.Writing
           }
           ParameterExpression inner = Value(nested.Objects[t].Type);
           body.Add(Expression.Assign(inner, get));
-          PutItem(body, IsDefault(nested.Objects[t], inner), NestedValue(nested.Objects[t], inner), key, count);
+          PutItem(body, IsDefault(nested.Objects[t], inner), NestedValue(nested.Objects[t], inner, others), key, count);
         }
         if (nested.Map)
           body.Add(Expression.Call(typeof(MsgPackRun), nameof(MsgPackRun.PatchShortMap), null, _buffer, header, count));

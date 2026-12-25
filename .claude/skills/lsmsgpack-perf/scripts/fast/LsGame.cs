@@ -273,6 +273,10 @@ public static class LsGame
 
   private static LsMsgPackOptions Names() => new LsMsgPackOptions() { UseIndexedSchema = false, ObjectLayout = ObjectLayout.Map };
 
+  private static LsMsgPackOptions Indexed() => new LsMsgPackOptions() { ObjectLayout = ObjectLayout.Map };
+
+  private static LsMsgPackOptions IndexedReference() => new LsMsgPackOptions() { ObjectLayout = ObjectLayout.Map, SchemaStore = new SchemaStore(), WriteSchemaReference = true };
+
   private static List<Candidate> Candidates(string filter)
   {
     PlayerStateC[] statesC = AllStates.Select(C).ToArray();
@@ -288,6 +292,11 @@ public static class LsGame
       () => Create("default-gen", () => new LsMsgPackOptions(), true, AllStates, AllSnapshots),
       () => Create("names", Names, false, AllStates, AllSnapshots),
       () => Create("names-gen", Names, true, AllStates, AllSnapshots),
+      () => Create("indexed", Indexed, false, AllStates, AllSnapshots),
+      () => Create("indexed-gen", Indexed, true, AllStates, AllSnapshots),
+      () => Create("indexed-ref", IndexedReference, false, AllStates, AllSnapshots),
+      () => Create("indexed-ref-gen", IndexedReference, true, AllStates, AllSnapshots),
+      () => Create("indexed-class", Indexed, false, statesC, snapshotsC),
       () => Create("noschema-class", NoSchema, false, statesC, snapshotsC),
       () => Create("noschema-class-gen", NoSchema, true, statesC, snapshotsC),
       () => Create("default-class", () => new LsMsgPackOptions(), false, statesC, snapshotsC),
