@@ -2,7 +2,6 @@
 using LsMsgPackDebug;
 using LsMsgPackUnitTests;
 using MessagePack;
-using MessagePack.Resolvers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PolyType;
 using PolyType.ReflectionProvider;
@@ -88,8 +87,8 @@ namespace LsMsgPackInteropTests
   /// <summary>
   /// Compares LsMsgPack with MessagePack-CSharp and Nerdbank.MessagePack on the invoices of BenchmarkInvoices (System.Text.Json is the baseline), each in its fastest documented setup:
   /// <list type="bullet">
-  /// <item>MessagePack-CSharp: [MessagePackObject] types with the formatters of its source generator (GeneratedMessagePackResolver), integer keys (arrays, its recommendation) or keyAsPropertyName (maps).
-  /// The "native" row also takes NativeGuidResolver and NativeDecimalResolver (binary instead of strings, what LsMsgPack writes).</item>
+  /// <item>MessagePack-CSharp: [MessagePackObject] types with the formatters of its source generator (SourceGeneratedFormatterFactory), integer keys (arrays, its recommendation) or keyAsPropertyName (maps).
+  /// The "native" row also takes its DotNetOptimized formatters for Guid and decimal (binary instead of strings, what LsMsgPack writes).</item>
   /// <item>Nerdbank.MessagePack: the shapes of PolyType's source generator, PerfOverSchemaStability for arrays, its defaults for maps.</item>
   /// <item>LsMsgPack: the plain classes (no attributes), with the runtime's plans and with the code of its source generator (TestMsgPackContext).</item>
   /// </list>
@@ -271,12 +270,9 @@ namespace LsMsgPackInteropTests
 
     private static ICandidate[] CreateCandidates()
     {
-      // MessagePack-CSharp: the formatters of its source generator first (StandardResolver would find them too, this makes sure no dynamic formatter is used)
-      Assert.IsNotNull(GeneratedMessagePackResolver.Instance.GetFormatter<InvoiceK>(), "MessagePack-CSharp's source generator did not run");
-      Assert.IsNotNull(GeneratedMessagePackResolver.Instance.GetFormatter<InvoiceN>(), "MessagePack-CSharp's source generator did not run");
-      MessagePackSerializerOptions mpGenerated = MessagePackSerializerOptions.Standard.WithResolver(CompositeResolver.Create(GeneratedMessagePackResolver.Instance, StandardResolver.Instance));
-      MessagePackSerializerOptions mpNative = MessagePackSerializerOptions.Standard.WithResolver(CompositeResolver.Create(NativeGuidResolver.Instance, NativeDecimalResolver.Instance, GeneratedMessagePackResolver.Instance, StandardResolver.Instance));
-      MessagePackSerializerOptions mpContractless = ContractlessStandardResolver.Options;
+      MessagePackSerializerOptions mpGenerated = MpcOptions.Generated(typeof(InvoiceK), typeof(InvoiceN));
+      MessagePackSerializerOptions mpNative = MpcOptions.Create(new BinaryFormatterFactory(BinaryFormatterFactory.Decimals.Binary), SourceGeneratedFormatterFactory.Instance, MessagePackFormatterFactory.Default);
+      MessagePackSerializerOptions mpContractless = MpcOptions.Contractless;
 
       NB.MessagePackSerializer nbArrays = new NB.MessagePackSerializer() { PerfOverSchemaStability = true };
       NB.MessagePackSerializer nbMaps = new NB.MessagePackSerializer();

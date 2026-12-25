@@ -122,20 +122,23 @@ namespace LsMsgPackInteropTests
     [Key(13)] public decimal Total { get; set; }
   }
 
-  // Polymorphism: LsMsgPack needs nothing, MessagePack-CSharp needs [Union] on the base type
+  // Polymorphism: LsMsgPack needs nothing, MessagePack-CSharp needs [UnionTag] on the base type
 
-  [Union(0, typeof(Dog))]
-  [Union(1, typeof(Cat))]
+  [MessagePackObject(keyAsPropertyName: true)]
+  [UnionTag(typeof(Dog), 0)]
+  [UnionTag(typeof(Cat), 1)]
   public abstract class Animal
   {
     public string Name { get; set; }
   }
 
+  [MessagePackObject(keyAsPropertyName: true)]
   public class Dog : Animal
   {
     public int Barks { get; set; }
   }
 
+  [MessagePackObject(keyAsPropertyName: true)]
   public class Cat : Animal
   {
     public bool Indoor { get; set; }

@@ -123,7 +123,7 @@ namespace LsMsgPack.Writing
       LsMsgPackOptions options = serializer.Options;
       _array = options._objectLayout == ObjectLayout.Array;
       _trim = options._trimTrailingNulls;
-      Infos = names ? FullPropertyInfo.GetSerializedProps(type, options) : FullPropertyInfo.GetStaticallyIncludedProps(type, options);
+      Infos = PropertiesOf(serializer, type, names);
 
       Props = new PropWriter[Infos.Length];
       for (int t = 0; t < Infos.Length; t++)
@@ -143,12 +143,14 @@ namespace LsMsgPack.Writing
         NameKeys = new byte[Infos.Length][];
         for (int t = 0; t < Infos.Length; t++)
           NameKeys[t] = serializer.EncodeKey(Infos[t].PropertyId);
+        GeneratedPlan?.SetNames(NameKeys);
       }
       else
       {
         IndexKeys = new byte[Infos.Length][];
         for (int t = 0; t < Infos.Length; t++)
           IndexKeys[t] = serializer.EncodeKey(t);
+        GeneratedPlan?.SetIndexes(IndexKeys);
         Schema = serializer.GetSchemaInfo(type);
       }
 
@@ -175,6 +177,14 @@ namespace LsMsgPack.Writing
           }
         }
       }
+    }
+
+    /// <summary>
+    /// The properties of a plan, see <see cref="Infos"/>.
+    /// </summary>
+    internal static FullPropertyInfo[] PropertiesOf(Serializer serializer, Type type, bool names)
+    {
+      return names ? FullPropertyInfo.GetSerializedProps(type, serializer.Options) : FullPropertyInfo.GetStaticallyIncludedProps(type, serializer.Options);
     }
 
     /// <summary>
@@ -225,6 +235,7 @@ namespace LsMsgPack.Writing
         GeneratedWritePlan plan = code is null ? null : serializer.GeneratedWritePlan(code, Infos, Props);
         if (plan is null)
           return;
+        plan.CompiledFor = this;
         ((ICompiledCode)code).Compile(plan, serializer.Options._objectLayout != ObjectLayout.Array);
         Volatile.Write(ref GeneratedPlan, plan);
       }
@@ -773,9 +784,24 @@ namespace LsMsgPack.Writing
       }
       else if (get != null && !get.IsStatic && SharesCode(property.DeclaringType, property.PropertyType))
       {
-        PropWriter shared = Shared(serializer, typeof(PropWriter<,,>), new[] { property.DeclaringType, property.PropertyType, FilterType(serializer, info, property.DeclaringType) }, info, get) as PropWriter;
+        PropWriter shared = Shared(serializer, typeof(PropWriter<,,>), new[] { property.DeclaringType, property.PropertyType, FilterType(serializer, info, property.DeclaringType) }, serializer, info, get) as PropWriter;
         if (shared != null)
           return shared;
+      }
+      else if (get != null && !get.IsStatic && SharesValueCode(property.DeclaringType, property.PropertyType, out Type written))
+      {
+        Type filter = FilterType(serializer, info, property.DeclaringType);
+        if (filter != typeof(BoxedFilter)) // asked boxed either way, and an enum as itself: the boxed writer
+        {
+          object handler = written == property.PropertyType ? null : serializer.EnumNumberHandler(info, written); // null too when the enum is not written as its number
+          PropWriter shared = null;
+          if (handler != null)
+            shared = Shared(serializer, typeof(PropWriter<,,>), new[] { property.DeclaringType, written, filter }, serializer, info, get, handler) as PropWriter;
+          else if (written == property.PropertyType)
+            shared = Shared(serializer, typeof(PropWriter<,,>), new[] { property.DeclaringType, written, filter }, serializer, info, get) as PropWriter;
+          if (shared != null)
+            return shared;
+        }
       }
       return new BoxedPropWriter(serializer, info);
     }
@@ -783,7 +809,7 @@ namespace LsMsgPack.Writing
     /// <summary>
     /// Without dynamic code (NativeAOT): a property of a class whose type is a class too (strings, nested objects, collections) gets the typed writer or reader all the same,
     /// since instantiations over reference types run one shared code that <see cref="Serializer.ReflectionInstantiations"/> keeps (bound to the property's method by
-    /// <c>Delegate.CreateDelegate</c>, no dynamic code). Value types have no code the application did not compile: those properties stay boxed (by reflection).
+    /// <c>Delegate.CreateDelegate</c>, no dynamic code). Value types: see <see cref="SharesValueCode"/>.
     /// <para>Only the net8.0 build (NativeAOT) and with <see cref="MsgPackOptions.CompilePropertyAccessors"/>: the .NET Standard builds run on Unity's IL2CPP and Mono's AOT,
     /// where a generic type made at runtime may fail only when its code runs (not where it is made, which falls back), so they keep reflection.</para>
     /// </summary>
@@ -796,12 +822,32 @@ namespace LsMsgPack.Writing
 #endif
     }
 
+    /// <summary>
+    /// As <see cref="SharesCode"/> for a property of a value type: code over a value type is only shared by the classes declaring the property, so the library keeps it for the usual
+    /// value types and their nullables (<see cref="Serializer.KeepsCodeFor"/>). An enum has the code of its underlying integer type, which its get and set methods can be bound to
+    /// (the runtimes allow it for the enum itself, not for its nullable). Other value types (structs of the application, nullable enums) stay boxed, by reflection.
+    /// </summary>
+    /// <param name="value">The type argument for the value: <paramref name="type"/>, or the underlying type of an enum</param>
+    internal static bool SharesValueCode(Type declaring, Type type, out Type value)
+    {
+      value = type;
+#if NET8_0_OR_GREATER
+      if (!MsgPackOptions.CompilePropertyAccessors || declaring.IsValueType || declaring.ContainsGenericParameters || !type.IsValueType)
+        return false;
+      if (type.IsEnum)
+        value = Enum.GetUnderlyingType(type);
+      return Serializer.KeepsCodeFor(value);
+#else
+      return false;
+#endif
+    }
+
     /// <returns>null when the runtime has no code for it (then by reflection)</returns>
-    internal static object Shared(Serializer serializer, Type definition, Type[] arguments, FullPropertyInfo info, MethodInfo method)
+    internal static object Shared(Serializer serializer, Type definition, Type[] arguments, params object[] constructorArguments)
     {
       try
       {
-        return serializer.CreateInstantiation(definition, arguments, new object[] { serializer, info, method });
+        return serializer.CreateInstantiation(definition, arguments, constructorArguments);
       }
       catch (Exception) // e.g. a method that cannot be bound (trimmed): reflection, as before
       {
@@ -903,6 +949,16 @@ namespace LsMsgPack.Writing
       _get = (Func<TTarget, TValue>)Delegate.CreateDelegate(typeof(Func<TTarget, TValue>), get);
       _shouldSerialize = ShouldSerializeOf(info);
       _decimalCode = DecimalCodeOf(serializer, info);
+    }
+
+    /// <param name="get">Of an enum property, <typeparamref name="TValue"/> is its underlying type (<see cref="PropWriter.SharesValueCode"/>)</param>
+    /// <param name="handler">Writes the enum's number, whatever is configured for the integer type itself</param>
+    public PropWriter(Serializer serializer, FullPropertyInfo info, MethodInfo get, ValueHandler<TValue> handler) : base(serializer, info)
+    {
+      _declared = info;
+      _get = (Func<TTarget, TValue>)Delegate.CreateDelegate(typeof(Func<TTarget, TValue>), get);
+      _handler = handler;
+      _decimalCode = -1;
     }
 
     /// <param name="field">Read by a delegate compiled from an expression</param>

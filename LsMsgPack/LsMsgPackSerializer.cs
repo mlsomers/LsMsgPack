@@ -144,7 +144,7 @@ namespace LsMsgPack
       if (typeof(T).IsValueType && RootSlot<T>.IsPlainStruct) // a struct, in a slot instead of a box
         TypedWriter<T>.SerializeInSlot(_serializer, value, null, out result);
       else
-        _serializer.Serialize(typeof(T), value, TypedWriter<T>.Write, null, out result);
+        _serializer.Serialize(typeof(T), value, TypedWriter<T>.WriteOrNull, null, out result);
       return result;
     }
 
@@ -155,7 +155,7 @@ namespace LsMsgPack
       if (typeof(T).IsValueType && RootSlot<T>.IsPlainStruct)
         TypedWriter<T>.SerializeInSlot(_serializer, value, target, out byte[] unused);
       else
-        _serializer.Serialize(typeof(T), value, TypedWriter<T>.Write, target, out byte[] result);
+        _serializer.Serialize(typeof(T), value, TypedWriter<T>.WriteOrNull, target, out byte[] result);
     }
 
     /// <summary>
@@ -256,7 +256,7 @@ namespace LsMsgPack
       if (typeof(T).IsValueType && RootSlot<T>.IsPlainStruct)
         TypedWriter<T>.SerializeInSlot(_serializer, value, target);
       else
-        _serializer.Serialize(typeof(T), value, TypedWriter<T>.Write, target);
+        _serializer.Serialize(typeof(T), value, TypedWriter<T>.WriteOrNull, target);
     }
 
     /// <inheritdoc cref="Serialize{T}(T, IBufferWriter{byte})"/>
@@ -294,6 +294,15 @@ namespace LsMsgPack
             handler.Write(c, typeof(T).IsValueType ? (T)value : Unsafe.As<object, T>(ref value), root); // value is the T of the public Serialize<T> (a nullable struct boxed)
         }
       };
+
+      /// <summary>
+      /// <see cref="Write"/>, or null for a class: the serializer finds the handler of the declared type itself (Serializer.WriteTyped), without the static field of a generic class.
+      /// </summary>
+      internal static Action<Writing.WriteContext, LsMsgPack.Meta.FullPropertyInfo> WriteOrNull
+      {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get { return typeof(T).IsValueType ? Write : null; }
+      }
 
       /// <summary>
       /// <see cref="Serializer.Serialize"/> of a struct root value (<see cref="RootSlot{T}.IsPlainStruct"/>) in a <see cref="RootSlot{T}"/> instead of a box.

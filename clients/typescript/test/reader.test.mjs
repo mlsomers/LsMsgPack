@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import { test } from 'node:test';
 import { encode as reference, decode } from '@msgpack/msgpack';
-import { MsgPackError, MsgPackExtension, MsgPackReader } from '../dist/index.js';
+import { Decoder, encode, MsgPackError, MsgPackExtension, MsgPackReader } from '../dist/index.js';
 
 const read = (bytes) => new MsgPackReader(bytes).value();
 
@@ -110,4 +110,52 @@ test('short strings: the same text for the same bytes through the string cache, 
   for (let t = 0; t < 6000; t++) strings.push((t % 5 === 0 ? 'ü' : '') + t.toString(36).repeat(1 + (t % 11)).slice(0, 32)); // more than its slots, non-ASCII ones are not cached
   const bytes = reference([...strings, ...strings.slice().reverse(), 'k000z8j8', 'k001d562', 'k000z8j8']);
   for (let round = 0; round < 2; round++) assert.deepStrictEqual(read(bytes), decode(bytes), `round ${round}`);
+});
+
+// maps whose keys repeat are read by generated code after a number of them (rows.ts): the same objects as the loop makes
+const rowsOf = (count, row) => encode(Array.from({ length: count }, (_, i) => row(i)));
+const readBoth = (bytes) => {
+  const generated = new Decoder().decodePlain(bytes), loop = new Decoder({ generateCode: false }).decodePlain(bytes);
+  assert.strictEqual(JSON.stringify(generated), JSON.stringify(loop)); // also the order of the properties
+  return generated;
+};
+
+test('a list of objects with the same keys', () => {
+  const row = (i) => ({ RowId: i, LongerPropertyName: `text ${i}`, 'Größe': i / 4, Inner: { X: i, Y: -i } });
+  assert.deepStrictEqual(readBoth(rowsOf(2000, row)), Array.from({ length: 2000 }, (_, i) => row(i)));
+});
+
+test('a list of objects whose keys change after the code was generated', () => {
+  const shapes = [(i) => ({ MixId: i, A: 1, B: 2 }), (i) => ({ MixId: i, A: 1, C: 3 }), (i) => ({ MixId: i, A: 1 }), (i) => ({ MixId: i, Z: 1, B: { MixId: i, A: 1, B: i } }), (i) => ({ MixId: i, A: 1, BB: 2 })];
+  const row = (i) => (i < 1000 ? shapes[0](i) : shapes[(i >> (i & 3)) % shapes.length](i));
+  assert.deepStrictEqual(readBoth(rowsOf(4000, row)), Array.from({ length: 4000 }, (_, i) => row(i)));
+});
+
+test('repeated keys that are not a plain literal: __proto__, a key twice, a key that is not a string', () => {
+  for (const key of [[0xa9, ...Buffer.from('__proto__')], [0xa2, 0x50, 0x69], [5]]) {
+    const row = [0x82, 0xa2, 0x50, 0x69, 1, ...key, 2]; // { "Pi": 1, <key>: 2 }
+    const values = readBoth(Uint8Array.from([0xdc, 1000 >> 8, 1000 & 0xff, ...Array.from({ length: 1000 }, () => row).flat()]));
+    assert.strictEqual(Object.getPrototypeOf(values[999]), Object.prototype);
+    assert.strictEqual(values[999].Pi, key[0] === 0xa2 ? 2 : 1);
+    assert.strictEqual(Object.keys(values[999]).length, key[0] === 0xa2 ? 1 : 2);
+  }
+});
+
+test('truncated data in generated code', () => {
+  const bytes = rowsOf(1000, (i) => ({ CutId: i, Name: 'name', Value: 1.5 }));
+  readBoth(bytes);
+  for (let cut = 1; cut < 60; cut++)
+    for (const generateCode of [true, false]) assert.throws(() => new Decoder({ generateCode }).decodePlain(bytes.subarray(0, bytes.length - cut)), /end|data/i);
+});
+
+test('short strings with other characters than ASCII, also invalid UTF-8, are what TextDecoder makes of them', () => {
+  const read = (bytes) => new MsgPackReader(Uint8Array.from([0xa0 | bytes.length, ...bytes])).value();
+  const decoder = new TextDecoder();
+  for (const text of ['wörld', 'é', 'Ωμέγα', '日本語', '\u0800\u1000\uffff\ud7ff\ue000', '😀', 'a😀é', '\ufeffbom', 'a\ufeffb', '\u0080\u07ff']) {
+    const bytes = new TextEncoder().encode(text);
+    assert.strictEqual(read(bytes), decoder.decode(bytes));
+  }
+  for (let a = 0x80; a < 0x100; a++)
+    for (const rest of [[], [0x80], [0xbf], [0x41], [0x80, 0x80], [0xbf, 0x41], [0xa0, 0x80], [0x80, 0x80, 0x80], [0xa0, 0x80, 0xc3]])
+      for (const bytes of [[a, ...rest], [0x41, a, ...rest, 0x42]]) assert.strictEqual(read(bytes), decoder.decode(Uint8Array.from(bytes)), String(bytes));
 });

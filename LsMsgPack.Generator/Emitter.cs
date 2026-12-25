@@ -14,7 +14,7 @@ namespace LsMsgPack.Generator
     /// <summary>
     /// The version of the generated code (LsMsgPack.Generated.GeneratedContract.Current of the runtime this generator is released with, checked by a test).
     /// </summary>
-    internal const int ContractVersion = 6;
+    internal const int ContractVersion = 8;
 
     private const string Values = "global::LsMsgPack.Generated.GeneratedValues";
 
@@ -140,6 +140,7 @@ namespace LsMsgPack.Generator
         }
       }
       Accessors accessors = new Accessors();
+      Leaves leaves = new Leaves(context.Types);
       // The types by number, each described when it is first looked up (GeneratedContext.Describe), by a class of its own: its lambdas are in a closure class of their own too,
       // which is only loaded with it. Everything at once took 190 ms for 86 types with 1060 properties.
       w.Line("protected override void AddTypes(global::LsMsgPack.Generated.GeneratedTypeSet types)");
@@ -179,7 +180,7 @@ namespace LsMsgPack.Generator
         if (context.Types[t].Members.Length == 0)
           continue;
         w.Line();
-        ObjectCode(w, context.Types[t], t, accessors);
+        ObjectCode(w, context.Types[t], t, accessors, leaves);
       }
       accessors.Write(w);
 
@@ -280,7 +281,7 @@ namespace LsMsgPack.Generator
     /// (the runtime does the others, and the ones its options write otherwise: see GeneratedWritePlan.Ids and PropReader.GeneratedId).
     /// A struct's is the same code on the struct by reference (GeneratedStructCode): <c>ref T o</c>, the runtime's writers and readers through the by reference helpers.
     /// </summary>
-    private static void ObjectCode(CodeWriter w, TypeModel type, int index, Accessors accessors)
+    private static void ObjectCode(CodeWriter w, TypeModel type, int index, Accessors accessors, Leaves leaves)
     {
       bool byRef = type.Kind == TypeModelKind.Struct;
       string t = (byRef ? "ref " : "") + type.TypeName; // the parameter's type
@@ -310,6 +311,8 @@ namespace LsMsgPack.Generator
         + Generated + "GeneratedCapabilities.WriteUnrolledTrimmed | " + Generated + "GeneratedCapabilities.WriteFormats | "
         + Generated + "GeneratedCapabilities.ReadPositional | " + Generated + "GeneratedCapabilities.ReadPositionalNil | " + Generated + "GeneratedCapabilities.ReadMap | " + Generated + "GeneratedCapabilities.ReadFormats | "
         + Generated + "GeneratedCapabilities.DateTimeFormats"
+        + (HasRuns(type, unrolled, leaves) ? " | " + Generated + "GeneratedCapabilities.Runs" : "")
+        + (unrolled.Count > 0 ? " | " + Generated + "GeneratedCapabilities.ReadRuns" : "")
         + (isDefault ? " | " + Generated + "GeneratedCapabilities.IsDefault" : "") + ")");
       w.Open();
       w.Close();
@@ -317,8 +320,17 @@ namespace LsMsgPack.Generator
       if (isDefault) // FilterDefaultValues: the struct's fields against their defaults (LsMsgPack's StructDefault), without a box
       {
         w.Line();
+        bool shared = leaves.Uses(index); // the writers of the types that have it test it without an instance
         w.Line("public override bool IsDefault(ref " + type.TypeName + " v)");
         w.Open();
+        if (shared)
+        {
+          w.Line("return Omitted(ref v);");
+          w.Close();
+          w.Line();
+          w.Line("internal static bool Omitted(ref " + type.TypeName + " v)");
+          w.Open();
+        }
         string check = type.IsDefault;
         for (int a = 0; a < type.DefaultAccessors.Length; a++) // private members of the struct, through UnsafeAccessors
         {
@@ -397,16 +409,26 @@ namespace LsMsgPack.Generator
       // WriteUnrolled: the array layout when the runtime's properties are the unrolled ones;
       // WriteUnrolledMap: the map layout in sequence when the runtime's properties are the unrolled ones (Write's loop and switch over the ids made maps 10-20% slower)
       // WriteUnrolledTrimmed: the array layout with TrimTrailingNulls in sequence (Write's loop checked the bytes of every value for a nil, here the code knows where it writes one)
-      Unrolled(w, type, unrolled, accessors, t, o, UnrolledLayout.Array);
-      Unrolled(w, type, unrolled, accessors, t, o, UnrolledLayout.Map);
-      Unrolled(w, type, unrolled, accessors, t, o, UnrolledLayout.Trimmed);
+      Unrolled(w, type, unrolled, accessors, leaves, t, o, UnrolledLayout.Array);
+      Unrolled(w, type, unrolled, accessors, leaves, t, o, UnrolledLayout.Map);
+      Unrolled(w, type, unrolled, accessors, leaves, t, o, UnrolledLayout.Trimmed);
+      if (leaves.Uses(index))
+        LeafCode(w, type, unrolled, accessors, t);
+      if (leaves.Reads(index))
+        ReadLeafCode(w, type, unrolled, accessors);
 
-      // ReadPositional: the array layout (ObjectReader.ReadPositional's loop)
+      // ReadPositional: the array layout, the positions of the predicted properties straight-line (ReadItems), the ones after them by ObjectReader.ReadPositional's loop
       w.Line();
       w.Line("public override void ReadPositional(" + Reading + "ReadContext c, " + t + " o, " + Reading + "PropReader[] props, int items, " + Generated + "GeneratedReadPlan p)");
       w.Open();
       w.Line(IO + "MsgPackReader r = c.R;");
-      w.Line("for (int t = 0; t < items; t++)");
+      if (unrolled.Count > 0)
+      {
+        w.Line("int read = p.Limit(props, c, items);");
+        w.Line("if (read > 0)");
+        w.Line("  ReadItems(c, " + o + ", props, read, p);");
+      }
+      w.Line("for (int t = " + (unrolled.Count > 0 ? "read" : "0") + "; t < items; t++)");
       w.Open();
       w.Line(Reading + "PropReader prop = t < props.Length ? props[t] : null;");
       w.Line("if (prop == null)");
@@ -467,11 +489,12 @@ namespace LsMsgPack.Generator
       w.Open();
       w.Line(IO + "MsgPackReader r = c.R;");
       w.Line("int next = 0;");
-      if (unrolled.Count > 0) // keys by names in the predicted order: straight-line first (ReadNames), the loop reads the entries after the first key that is not the next property's
+      if (unrolled.Count > 0) // keys in the predicted order: straight-line first (ReadEntries), the loop reads the entries after the first key that is not the next property's
       {
-        w.Line(Reading + "PropReader[] props = " + Generated + "GeneratedIO.NamesInOrder(c, plan);");
+        w.Line(Reading + "PropReader[] props = p.KeysInOrder(c, plan, bound, count, out bool names);");
         w.Line("if (props != null)");
-        w.Line("  next = ReadNames(c, " + o + ", props, ref count, p);");
+        string arguments = ">(c, " + o + ", props, ref count, p)";
+        w.Line("  next = names ? ReadEntries<" + Generated + "NameKeys" + arguments + " : ReadEntries<" + Generated + "IndexKeys" + arguments + ";");
       }
       w.Line("for (int t = 0; t < count; t++)");
       w.Open();
@@ -524,18 +547,21 @@ namespace LsMsgPack.Generator
       w.Close();
 
       if (unrolled.Count > 0)
-        ReadNames(w, type, unrolled, accessors, t, o);
+      {
+        ReadItems(w, type, unrolled, accessors, leaves, t, o);
+        ReadEntries(w, type, unrolled, accessors, leaves, t, o);
+      }
 
       w.Close();
     }
 
     /// <summary>
-    /// ReadNames: the entries of a map keyed by names straight-line, when the plan's properties are the unrolled members (GeneratedIO.NamesInOrder): the code of position i reads the next
-    /// entry when its key is that member's name with the header the writers write (GeneratedIO.KeyIs with the words as constants), so a value FilterDefaultValues left out costs one comparison.
+    /// ReadEntries: the entries of a map straight-line, when the plan's properties are the unrolled members (GeneratedReadPlan.KeysInOrder): the code of position i reads the next
+    /// entry when its key is that member's name with the header the writers write (MsgPackReadRun.KeyIs with the words as constants), or with the indexed schema i, so a value FilterDefaultValues left out costs one comparison.
     /// Returns the position after the last property read (where ReadMap's loop searches on, ReadPlan.FindByName), <c>count</c> the entries left. By parts for a wide class, as the unrolled writers.
-    /// The same code as the runtime's compiled readers (CompiledReader.Names).
+    /// The same code as the runtime's compiled readers (CompiledReader.InSequence).
     /// </summary>
-    private static void ReadNames(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors, string t, string o)
+    private static void ReadEntries(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors, Leaves leaves, string t, string o)
     {
       string parameters = "(" + Reading + "ReadContext c, " + t + " o, " + Reading + "PropReader[] props, ref int count, " + Generated + "GeneratedReadPlan p";
       w.Line();
@@ -545,12 +571,12 @@ namespace LsMsgPack.Generator
         if (key.Length > 32)
           w.Line("private static readonly byte[] Key" + i + " = new byte[] { " + string.Join(", ", System.Linq.Enumerable.Select(key, b => "0x" + b.ToString("X2"))) + " };");
       }
-      w.Line("private int ReadNames" + parameters + ")");
+      w.Line("private int ReadEntries<TKeys>" + parameters + ") where TKeys : struct, " + Generated + "IKeys");
       w.Open();
       if (unrolled.Count <= UnrolledPart)
       {
         w.Line("int next = 0;");
-        ReadNamesBody(w, type, unrolled, 0, unrolled.Count, accessors, o);
+        ReadEntriesBody(w, type, unrolled, 0, unrolled.Count, accessors, leaves, o);
         w.Close();
         return;
       }
@@ -562,7 +588,7 @@ namespace LsMsgPack.Generator
           w.Line("if (count == 0)");
           w.Line("  return next;");
         }
-        w.Line("next = ReadNamesPart" + (from / UnrolledPart) + "(c, " + o + ", props, ref count, p, next);");
+        w.Line("next = ReadEntriesPart" + (from / UnrolledPart) + "<TKeys>(c, " + o + ", props, ref count, p, next);");
       }
       w.Line("return next;");
       w.Close();
@@ -570,70 +596,378 @@ namespace LsMsgPack.Generator
       {
         w.Line();
         w.Line("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] // its own inline budget");
-        w.Line("private int ReadNamesPart" + (from / UnrolledPart) + parameters + ", int next)");
+        w.Line("private int ReadEntriesPart" + (from / UnrolledPart) + "<TKeys>" + parameters + ", int next) where TKeys : struct, " + Generated + "IKeys");
         w.Open();
-        ReadNamesBody(w, type, unrolled, from, System.Math.Min(from + UnrolledPart, unrolled.Count), accessors, o);
+        ReadEntriesBody(w, type, unrolled, from, System.Math.Min(from + UnrolledPart, unrolled.Count), accessors, leaves, o);
         w.Close();
       }
     }
 
     /// <summary>
-    /// The unrolled members at the positions from..to of ReadNames (<c>next</c> declared, returned at the end).
+    /// The unrolled members at the positions from..to of ReadEntries (<c>next</c> declared, returned at the end).
     /// </summary>
-    private static void ReadNamesBody(CodeWriter w, TypeModel type, List<int> unrolled, int from, int to, Accessors accessors, string o)
+    private static void ReadEntriesBody(CodeWriter w, TypeModel type, List<int> unrolled, int from, int to, Accessors accessors, Leaves leaves, string o)
     {
-      bool byRef = type.Kind == TypeModelKind.Struct;
-      w.Line(IO + "MsgPackReader r = c.R;");
-      w.Line(Reading + "PropReader prop;");
+      ReadLocals(w, type, unrolled, from, to, leaves);
+      w.Line(NamesConstant);
       for (int i = from; i < to; i++)
       {
-        int m = unrolled[i];
-        MemberModel member = type.Members[m];
+        MemberModel member = type.Members[unrolled[i]];
         byte[] key = Key(member.Name);
-        string matches = key.Length > 32
-          ? Generated + "GeneratedIO.LongKeyIs(r, Key" + i + ")"
-          : Generated + "GeneratedIO.KeyIs(r, " + key.Length + ", " + Word(key, 0) + ", " + Word(key, 8) + ", " + Word(key, 16) + ", " + Word(key, key.Length - System.Math.Min(8, WordSize(key.Length))) + ")";
-        string done = "goto read" + i + ";";
         w.Line("if (count == 0)");
-        w.Line("  return next;");
-        w.Line("if (" + matches + ") // \"" + member.Name + "\"");
+        w.Line("  goto finish;");
+        w.Line("if (" + EntryKeyIs(key, i) + ") // \"" + member.Name + "\"");
         w.Open();
-        w.Line("r.Pos += " + key.Length + ";");
+        w.Line("at += " + KeyLength(key, i) + ";");
         w.Line("count--;");
         w.Line("next = " + (i + 1) + ";");
-        w.Line("prop = props[" + i + "];");
-        bool readHere = IsReadHere(member);
-        if (readHere)
-        {
-          w.Line("if (prop.GeneratedId == " + m + ")");
-          w.Open();
-          if (member.Nullable)
-          {
-            w.Line("if (r.TryReadNil())");
-            w.Open();
-            w.Line(Set(accessors, member, "null") + ";");
-            w.Line(done);
-            w.Close();
-            ReadValue(w, member, done, accessors);
-          }
-          else
-          {
-            ReadValue(w, member, done, accessors);
-            w.Line("if (r.TryReadNil())");
-            w.Open();
-            w.Line(Set(accessors, member, "default(" + member.TypeName + ")") + ";");
-            w.Line(done);
-            w.Close();
-          }
-          w.Close();
-        }
-        w.Line((byRef ? Generated + "GeneratedIO.Read(prop, c, ref o);" : "prop.Read(c, o);") + " // another format, or read as the runtime does");
+        bool jumps = ReadAt(w, type, unrolled[i], i, accessors, leaves, true, o);
         w.Close();
-        if (readHere)
+        if (jumps)
           w.Line("read" + i + ":");
       }
+      w.Line("finish:");
+      w.Line("r.Pos = at;");
       w.Line("return next;");
     }
+
+    /// <summary>
+    /// Of the entries' code: a constant per type argument (GeneratedCode's IKeys), so the JIT and ILC drop the other kind of keys.
+    /// </summary>
+    private const string NamesConstant = "bool names = typeof(TKeys) == typeof(" + Generated + "NameKeys);";
+
+    /// <summary>
+    /// Whether the key of position <paramref name="i"/> is at the position: the name, or its index (one byte: the loop reads the ones from 128 on).
+    /// </summary>
+    private static string EntryKeyIs(byte[] key, int i)
+    {
+      return i > 0x7F ? "names && " + KeyIs(key, "Key" + i) : "names ? " + KeyIs(key, "Key" + i) + " : " + ReadRun + "Is(b, at, end, " + i + ")";
+    }
+
+    private static string KeyLength(byte[] key, int i)
+    {
+      return i > 0x7F ? key.Length.ToString() : "names ? " + key.Length + " : 1";
+    }
+
+    /// <summary>
+    /// Whether the key is at the position (a condition): the words as constants, a longer key by its static field.
+    /// </summary>
+    private static string KeyIs(byte[] key, string field)
+    {
+      return key.Length > 32
+        ? ReadRun + "LongKeyIs(b, at, end, " + field + ")"
+        : ReadRun + "KeyIs(b, at, end, " + key.Length + ", " + Word(key, 0) + ", " + Word(key, 8) + ", " + Word(key, 16) + ", " + Word(key, key.Length - System.Math.Min(8, WordSize(key.Length))) + ")";
+    }
+
+    #region Reading with the position in a local
+
+    private const string ReadRun = IO + "MsgPackReadRun.";
+
+    /// <summary>
+    /// ReadItems: the first <c>count</c> values of an array straight-line, when they are the unrolled members (GeneratedReadPlan.Limit). By parts for a wide class, as ReadEntries.
+    /// The same code as the runtime's compiled readers (CompiledReader.Positional).
+    /// </summary>
+    private static void ReadItems(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors, Leaves leaves, string t, string o)
+    {
+      string parameters = "(" + Reading + "ReadContext c, " + t + " o, " + Reading + "PropReader[] props, int count, " + Generated + "GeneratedReadPlan p)";
+      w.Line();
+      w.Line("private void ReadItems" + parameters);
+      w.Open();
+      if (unrolled.Count <= UnrolledPart)
+      {
+        ReadItemsBody(w, type, unrolled, 0, unrolled.Count, accessors, leaves, o);
+        w.Close();
+        return;
+      }
+      for (int from = 0; from < unrolled.Count; from += UnrolledPart)
+      {
+        if (from > 0)
+        {
+          w.Line("if (count <= " + from + ")");
+          w.Line("  return;");
+        }
+        w.Line("ReadItemsPart" + (from / UnrolledPart) + "(c, " + o + ", props, count, p);");
+      }
+      w.Close();
+      for (int from = 0; from < unrolled.Count; from += UnrolledPart)
+      {
+        w.Line();
+        w.Line("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] // its own inline budget");
+        w.Line("private void ReadItemsPart" + (from / UnrolledPart) + parameters);
+        w.Open();
+        ReadItemsBody(w, type, unrolled, from, System.Math.Min(from + UnrolledPart, unrolled.Count), accessors, leaves, o);
+        w.Close();
+      }
+    }
+
+    private static void ReadItemsBody(CodeWriter w, TypeModel type, List<int> unrolled, int from, int to, Accessors accessors, Leaves leaves, string o)
+    {
+      ReadLocals(w, type, unrolled, from, to, leaves);
+      for (int i = from; i < to; i++)
+      {
+        if (i > from) // the caller tested the first
+        {
+          w.Line("if (count == " + i + ")");
+          w.Line("  goto finish;");
+        }
+        w.Open();
+        bool jumps = ReadAt(w, type, unrolled[i], i, accessors, leaves, false, o);
+        w.Close();
+        if (jumps)
+          w.Line("read" + i + ":");
+      }
+      if (to - from > 1)
+        w.Line("finish:");
+      w.Line("r.Pos = at;");
+    }
+
+    /// <summary>
+    /// The buffer, the position and the end of the data in locals: a number is read without a load and store of the reader's position. What reads through the reader (strings, other types,
+    /// other formats) gets the position stored before and loads it after.
+    /// </summary>
+    private static void ReadLocals(CodeWriter w, TypeModel type, List<int> unrolled, int from, int to, Leaves leaves)
+    {
+      w.Line(IO + "MsgPackReader r = c.R;");
+      w.Line("byte[] b = r.Buf;");
+      w.Line("int at = r.Pos;");
+      w.Line("int end = " + ReadRun + "EndOf(r);");
+      bool numbers = false;
+      for (int i = from; i < to; i++)
+      {
+        MemberModel member = type.Members[unrolled[i]];
+        numbers |= leaves.ReadOf(member) != null || (IsReadHere(member) && IsNumber(member));
+      }
+      if (numbers)
+      {
+        w.Line("bool little = p.Little;");
+        w.Line("int after; // the position after a number, -1 when it is in another format");
+      }
+      w.Line(Reading + "PropReader prop;");
+    }
+
+    /// <summary>
+    /// The value at <c>at</c> into the member of position <paramref name="i"/>.
+    /// </summary>
+    /// <returns>The code jumps to the label <c>read</c>i when it read the value</returns>
+    private static bool ReadAt(CodeWriter w, TypeModel type, int m, int i, Accessors accessors, Leaves leaves, bool map, string o)
+    {
+      MemberModel member = type.Members[m];
+      bool byRef = type.Kind == TypeModelKind.Struct;
+      string done = "goto read" + i + ";";
+      bool jumps = false;
+      Leaf leaf = leaves.ReadOf(member);
+      if (leaf != null)
+      {
+        w.Line("if (p.Nested" + (map ? "Entries" : "Items") + "(" + i + ", c))");
+        w.Open();
+        w.Line("after = " + CodeClass(leaf.Index) + (map ? ".TryEntries<TKeys>(out " : ".TryItems(out ") + member.TypeName + " v, b, at, end, little" + (map ? ", out int entries" : "") + ");");
+        w.Line("if (after >= 0)");
+        w.Open();
+        w.Line("if (p.Counted)");
+        w.Line("  r.CountNested(" + (map ? "entries" : leaf.Count.ToString()) + ");");
+        w.Line(Set(accessors, member, "v") + ";");
+        w.Line("at = after;");
+        w.Line(done);
+        w.Close();
+        w.Close();
+        jumps = true;
+      }
+      w.Line("prop = props[" + i + "];");
+      if (IsReadHere(member))
+      {
+        bool nil = map || !member.HasDefaultValue; // the value the writer leaves out of an array (null, the default of the type); with [DefaultValue] the runtime sets it
+        bool number = IsNumber(member);
+        w.Line("if (prop.GeneratedId == " + m + ")");
+        w.Open();
+        if (nil && (member.Nullable || !number))
+          ReadNilAt(w, Set(accessors, member, "default(" + member.TypeName + ")") + ";", done);
+        if (number)
+        {
+          w.Line("if (" + Number(member, out string value) + ")");
+          w.Open();
+          w.Line(Set(accessors, member, value) + ";");
+          w.Line("at = after;");
+          w.Line(done);
+          w.Close();
+        }
+        else
+        {
+          w.Line("r.Pos = at;");
+          ReadValue(w, member, "at = r.Pos;", done, accessors);
+        }
+        if (nil && number && !member.Nullable)
+          ReadNilAt(w, Set(accessors, member, "default(" + member.TypeName + ")") + ";", done);
+        w.Close();
+        jumps = true;
+      }
+      w.Line("at = " + Generated + "GeneratedIO." + (map ? "EntryValue" : "Item") + (byRef ? "ByRef" : "") + "(c, " + o + ", prop, at); // another format, or read as the runtime does");
+      return jumps;
+    }
+
+    private static void ReadNilAt(CodeWriter w, string set, string done)
+    {
+      w.Line("if (" + ReadRun + "Is(b, at, end, 0xC0))");
+      w.Open();
+      w.Line("at++;");
+      w.Line(set);
+      if (done != null)
+        w.Line(done);
+      w.Close();
+    }
+
+    private static bool IsNumber(MemberModel member)
+    {
+      switch (member.Kind)
+      {
+        case "Boolean":
+        case "SByte":
+        case "Int16":
+        case "Int32":
+        case "Int64":
+        case "Byte":
+        case "UInt16":
+        case "UInt32":
+        case "UInt64":
+        case "Char":
+        case "Single":
+        case "Double":
+        case "TimeSpan":
+        case "Enum": return true;
+        default: return false;
+      }
+    }
+
+    /// <summary>
+    /// The condition that reads a number at <c>at</c> (into <c>v</c>, the position after it into <c>after</c>): in a format of its type and in its range.
+    /// </summary>
+    /// <param name="value">The value read (an expression of the member's type, or the underlying one of a nullable)</param>
+    private static string Number(MemberModel member, out string value)
+    {
+      value = "v";
+      switch (member.Kind)
+      {
+        case "Boolean": return "(after = " + ReadRun + "Bool(b, at, end, out bool v)) >= 0";
+        case "Single": return "(after = " + ReadRun + "Single(b, at, end, little, out float v)) >= 0";
+        case "Double": return "(after = " + ReadRun + "Double(b, at, end, little, out double v)) >= 0";
+        case "UInt64": return "(after = " + ReadRun + "UInt64(b, at, end, little, out ulong v)) >= 0";
+      }
+      string read = "(after = " + ReadRun + "Int64(b, at, end, little, out long v)) >= 0";
+      string type;
+      switch (member.Kind)
+      {
+        case "Int64": return read;
+        case "TimeSpan":
+          value = "new global::System.TimeSpan(v)";
+          return read;
+        case "Enum": // values out of range wrap around (EnumReader)
+          value = "(" + member.ValueType + ")unchecked((" + member.EnumUnderlying + ")v)";
+          return read;
+        case "SByte": type = "sbyte"; break;
+        case "Int16": type = "short"; break;
+        case "Int32": type = "int"; break;
+        case "Byte": type = "byte"; break;
+        case "UInt16": type = "ushort"; break;
+        case "UInt32": type = "uint"; break;
+        case "Char": type = "char"; break;
+        default: throw new System.InvalidOperationException("Not a number: " + member.Kind);
+      }
+      value = "(" + type + ")v";
+      return read + " && v >= " + type + ".MinValue && v <= " + type + ".MaxValue"; // out of range: the runtime reports the overflow
+    }
+
+    /// <summary>
+    /// The values of a leaf for the code of the objects that have one: <c>TryItems</c> (array layout) and <c>TryEntries</c> (maps), with the header. Whole or not at all:
+    /// the object is made when all its values were in the formats the writers write; otherwise -1, and the property's reader reads it from its start.
+    /// </summary>
+    private static void ReadLeafCode(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors)
+    {
+      bool isClass = type.Kind != TypeModelKind.Struct;
+      for (int layout = 0; layout < 2; layout++)
+      {
+        bool map = layout == 1;
+        w.Line();
+        w.Line("internal static int " + (map ? "TryEntries<TKeys>" : "TryItems") + "(out " + type.TypeName + " value, byte[] b, int at, int end, bool little" + (map ? ", out int entries" : "") + ")" + (map ? " where TKeys : struct, " + Generated + "IKeys" : ""));
+        w.Open();
+        w.Line("int after;");
+        if (map)
+        {
+          w.Line(NamesConstant);
+          w.Line("entries = " + ReadRun + "ShortMap(b, at, end);");
+          w.Line("if (entries < 0)");
+          w.Line("  goto other;");
+          w.Line("int left = entries;");
+          if (isClass)
+            w.Line("int seen = 0; // the others keep what the constructor gave them");
+        }
+        else
+        {
+          w.Line("if (!" + ReadRun + "Is(b, at, end, 0x" + (0x90 | unrolled.Count).ToString("X2") + "))");
+          w.Line("  goto other;");
+        }
+        w.Line("at++;");
+        if (!isClass)
+          w.Line(type.TypeName + " o = default(" + type.TypeName + ");");
+        for (int i = 0; i < unrolled.Count; i++)
+        {
+          MemberModel member = type.Members[unrolled[i]];
+          byte[] key = Key(member.Name);
+          if (isClass)
+            w.Line(member.TypeName + " v" + i + " = default(" + member.TypeName + ");");
+          if (map)
+          {
+            w.Line("if (left != 0 && (" + EntryKeyIs(key, i) + ")) // \"" + member.Name + "\"");
+            w.Open();
+            w.Line("at += " + KeyLength(key, i) + ";");
+            w.Line("left--;");
+            if (isClass)
+              w.Line("seen |= " + (1 << i) + ";");
+          }
+          else
+            w.Open();
+          w.Line("if (" + Number(member, out string read) + ")");
+          w.Open();
+          w.Line((isClass ? "v" + i + " = " + read : Set(accessors, member, read)) + ";");
+          w.Line("at = after;");
+          w.Close();
+          w.Line("else if (" + ReadRun + "Is(b, at, end, 0xC0)) // null, or the default the writer left out");
+          if (isClass)
+            w.Line("  at++;");
+          else
+          {
+            w.Open();
+            w.Line("at++;");
+            w.Line(Set(accessors, member, "default(" + member.TypeName + ")") + ";");
+            w.Close();
+          }
+          w.Line("else");
+          w.Line("  goto other;");
+          w.Close();
+        }
+        if (map)
+        {
+          w.Line("if (left != 0) // other keys, or another order");
+          w.Line("  goto other;");
+        }
+        if (isClass)
+        {
+          w.Line(type.TypeName + " o = new " + type.TypeName + "();");
+          for (int i = 0; i < unrolled.Count; i++)
+          {
+            if (map)
+              w.Line("if ((seen & " + (1 << i) + ") != 0)");
+            w.Line((map ? "  " : "") + Set(accessors, type.Members[unrolled[i]], "v" + i) + ";");
+          }
+        }
+        w.Line("value = o;");
+        w.Line("return at;");
+        w.Line("other:");
+        w.Line("value = default(" + type.TypeName + ");");
+        w.Line("return -1;");
+        w.Close();
+      }
+    }
+
+    #endregion
 
     /// <summary>
     /// A key as the writers write a property's name (LsMsgPack's CompiledReader.Key): the header of a string in its smallest format, then the UTF-8 bytes.
@@ -767,7 +1101,7 @@ namespace LsMsgPack.Generator
     /// </summary>
     /// <param name="t">The type of the object parameter (<c>ref T</c> for a struct)</param>
     /// <param name="o">The object argument (<c>ref o</c> for a struct)</param>
-    private static void Unrolled(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors, string t, string o, UnrolledLayout layout)
+    private static void Unrolled(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors, Leaves leaves, string t, string o, UnrolledLayout layout)
     {
       bool formats = false;
       for (int i = 0; i < unrolled.Count; i++)
@@ -776,14 +1110,14 @@ namespace LsMsgPack.Generator
         formats |= member.CanGet && (member.Kind == "Guid" || member.Kind == "Decimal" || member.Kind == "DateTime");
       }
       string name = layout == UnrolledLayout.Map ? "WriteUnrolledMap" : layout == UnrolledLayout.Trimmed ? "WriteUnrolledTrimmed" : "WriteUnrolled";
-      UnrolledMethod(w, type, unrolled, accessors, t, o, layout, name, false, formats ? name + "Formats" : null);
+      UnrolledMethod(w, type, unrolled, accessors, leaves, t, o, layout, name, false, formats ? name + "Formats" : null);
       if (formats)
-        UnrolledMethod(w, type, unrolled, accessors, t, o, layout, name + "Formats", true, null);
+        UnrolledMethod(w, type, unrolled, accessors, leaves, t, o, layout, name + "Formats", true, null);
     }
 
     /// <param name="formats">The private copy for Guids, decimals and DateTimes in the plan's formats, otherwise the override (binary formats, native DateTimes)</param>
     /// <param name="formatsMethod">The name of the copy the override calls when the plan has other formats, null when there is none</param>
-    private static void UnrolledMethod(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors, string t, string o, UnrolledLayout layout, string name, bool formats, string formatsMethod)
+    private static void UnrolledMethod(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors, Leaves leaves, string t, string o, UnrolledLayout layout, string name, bool formats, string formatsMethod)
     {
       bool map = layout == UnrolledLayout.Map;
       bool trimmed = layout == UnrolledLayout.Trimmed;
@@ -802,7 +1136,7 @@ namespace LsMsgPack.Generator
       {
         if (trimmed)
           w.Line("int last = 0;");
-        UnrolledBody(w, type, unrolled, 0, unrolled.Count, accessors, o, layout, trimmed, formats);
+        UnrolledBody(w, type, unrolled, 0, unrolled.Count, accessors, leaves, o, layout, trimmed, formats);
       }
       else
       {
@@ -831,7 +1165,7 @@ namespace LsMsgPack.Generator
         w.Line("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] // its own inline budget");
         w.Line("private " + (trimmed ? "void " : returns) + name + "Part" + (from / UnrolledPart) + parameters + (trimmed ? ", ref int last, ref int end)" : ")"));
         w.Open();
-        UnrolledBody(w, type, unrolled, from, System.Math.Min(from + UnrolledPart, unrolled.Count), accessors, o, layout, false, formats);
+        UnrolledBody(w, type, unrolled, from, System.Math.Min(from + UnrolledPart, unrolled.Count), accessors, leaves, o, layout, false, formats);
         w.Close();
       }
     }
@@ -841,7 +1175,7 @@ namespace LsMsgPack.Generator
     /// </summary>
     /// <param name="whole">Trimmed: the method itself (not a part), which starts <c>end</c> and returns <c>last</c></param>
     /// <param name="formats">Guids and decimals in the plan's formats, otherwise binary</param>
-    private static void UnrolledBody(CodeWriter w, TypeModel type, List<int> unrolled, int from, int to, Accessors accessors, string o, UnrolledLayout layout, bool whole, bool formats)
+    private static void UnrolledBody(CodeWriter w, TypeModel type, List<int> unrolled, int from, int to, Accessors accessors, Leaves leaves, string o, UnrolledLayout layout, bool whole, bool formats)
     {
       bool map = layout == UnrolledLayout.Map;
       bool trimmed = layout == UnrolledLayout.Trimmed;
@@ -856,11 +1190,40 @@ namespace LsMsgPack.Generator
         start |= !type.Members[unrolled[position]].CanGet || type.Members[unrolled[position]].Kind == "None";
       if (start)
         w.Line("int start;");
-      Dictionary<string, string> locals = ValueLocals(w, type, unrolled.GetRange(from, to - from));
+      int[] runs = trimmed ? new int[to - from] : Runs(type, unrolled, from, to, leaves, map);
+      bool[] inRun = new bool[to - from];
+      for (int position = 0; position < runs.Length; position++)
+        for (int t = 0; t < runs[position]; t++)
+          inRun[position + t] = true;
+      Dictionary<string, string> locals = ValueLocals(w, type, unrolled.GetRange(from, to - from), trimmed ? null : leaves, position => inRun[position]);
       if (formats)
         FormatLocals(w, type, unrolled.GetRange(from, to - from));
+      if (System.Array.Exists(runs, length => length > 0))
+      {
+        w.Line("byte[] b; // runs of values of a known maximum size: the space reserved once, the position in a local (MsgPackRun)");
+        w.Line("int at;");
+        if (map)
+          w.Line("bool names = p.PlainNames;");
+      }
+      if (map)
+        w.Line("bool indexes = p.AreIndexes(keys);");
       for (int position = from; position < to; position++)
       {
+        if (runs[position - from] > 0)
+        {
+          int end = position + runs[position - from];
+          if (map)
+            MapRun(w, type, unrolled, position, end, accessors, locals);
+          else
+            ArrayRun(w, type, unrolled, position, end, accessors, leaves, locals);
+          position = end - 1;
+          continue;
+        }
+        if (map && leaves.Of(type.Members[unrolled[position]]) != null)
+        {
+          MapLeaf(w, type.Members[unrolled[position]], position, accessors, leaves, locals);
+          continue;
+        }
         MemberModel member = type.Members[unrolled[position]];
         string key = map ? "keys[" + position + "]" : "null";
         string written = trimmed ? "last = " + (position + 1) + "; end = w.Pos;" : null; // after a value that is not nil
@@ -888,7 +1251,7 @@ namespace LsMsgPack.Generator
         {
           w.Line("if (!filter || !(" + Omitted(member, v) + "))");
           w.Open();
-          w.Line("w.Raw(" + key + ");");
+          WriteKey(w, position);
           WriteValue(w, member, v, locals, null, formats);
           w.Line("count++;");
           w.Close();
@@ -910,21 +1273,423 @@ namespace LsMsgPack.Generator
     }
 
     /// <summary>
+    /// A key outside the runs: with the indexed schema a constant of one byte (as the runtime's CompiledWriter), otherwise copied.
+    /// </summary>
+    private static void WriteKey(CodeWriter w, int position)
+    {
+      if (position > 0x7F)
+      {
+        w.Line("w.Raw(keys[" + position + "]);");
+        return;
+      }
+      w.Line("if (indexes)");
+      w.Line("  w.IndexKey(" + position + ");");
+      w.Line("else");
+      w.Line("  w.Raw(keys[" + position + "]);");
+    }
+
+    #region Runs of numbers
+
+    private const string Run = IO + "MsgPackRun.";
+
+    /// <summary>
+    /// The classes and structs of only numbers (vectors, colors, ranges...) that the types of the context have as members: their values are written by the code of the object that has them
+    /// (as the runtime's CompiledWriter does), without the calls to their handler, plan and code. The runtime says per member whether its options allow it (GeneratedWritePlan.Nested).
+    /// </summary>
+    private sealed class Leaves
+    {
+      private readonly Dictionary<string, Leaf> _leaves = new Dictionary<string, Leaf>();
+      private readonly HashSet<int> _used = new HashSet<int>();
+      private readonly HashSet<int> _read = new HashSet<int>();
+
+      internal Leaves(EquatableArray<TypeModel> types)
+      {
+        for (int t = 0; t < types.Length; t++)
+        {
+          int size = LeafSize(types[t]);
+          if (size > 0)
+            _leaves[types[t].TypeName] = new Leaf(t, size, types[t].Kind == TypeModelKind.Struct, Count(types[t]), CanRead(types[t]), KeysSize(types[t]));
+        }
+        for (int t = 0; t < types.Length; t++)
+          foreach (MemberModel member in types[t].Members)
+            if (member.Unrolled && Of(member) is Leaf leaf)
+            {
+              _used.Add(leaf.Index);
+              if (ReadOf(member) != null)
+                _read.Add(leaf.Index);
+            }
+      }
+
+      /// <summary>
+      /// Larger objects keep their own code: the calls are a small part of them.
+      /// </summary>
+      private const int MaxLeafSize = 100;
+
+      /// <returns>The most bytes the header and the values take, 0 when it is not a leaf</returns>
+      private static int LeafSize(TypeModel type)
+      {
+        if (type.Kind != TypeModelKind.Object && (type.Kind != TypeModelKind.Struct || type.IsDefault == null))
+          return 0;
+        int size = 1, count = 0;
+        foreach (MemberModel member in type.Members)
+        {
+          if (!member.Unrolled)
+            continue;
+          int value = MaxSize(member);
+          if (value == 0 || member.HasDefaultValue)
+            return 0;
+          size += value;
+          count++;
+        }
+        return count == 0 || count > 14 || size > MaxLeafSize ? 0 : size; // a header of one byte
+      }
+
+      /// <returns>null when the member's type is not a leaf (or the runtime writes the member)</returns>
+      internal Leaf Of(MemberModel member)
+      {
+        return member.CanGet && member.Kind == "None" && !member.HasDefaultValue && _leaves.TryGetValue(member.TypeName, out Leaf leaf) ? leaf : null;
+      }
+
+      /// <returns>null when the member's type is not a leaf whose values are read within the object that has it</returns>
+      internal Leaf ReadOf(MemberModel member)
+      {
+        return member.CanSet && Of(member) is Leaf leaf && leaf.CanRead ? leaf : null;
+      }
+
+      /// <summary>
+      /// The type's values are read by the code of another one.
+      /// </summary>
+      internal bool Reads(int index)
+      {
+        return _read.Contains(index);
+      }
+
+      private static int Count(TypeModel type)
+      {
+        int count = 0;
+        foreach (MemberModel member in type.Members)
+          if (member.Unrolled)
+            count++;
+        return count;
+      }
+
+      private static int KeysSize(TypeModel type)
+      {
+        int size = 0;
+        foreach (MemberModel member in type.Members)
+          if (member.Unrolled)
+            size += Key(member.Name).Length;
+        return size;
+      }
+
+      /// <summary>
+      /// All values can be set, on an object made by the parameterless constructor (a class) or the default (a struct: one with such a constructor is made by the runtime).
+      /// </summary>
+      private static bool CanRead(TypeModel type)
+      {
+        foreach (MemberModel member in type.Members)
+          if (member.Unrolled && !member.CanSet)
+            return false;
+        return type.HasCreator == (type.Kind != TypeModelKind.Struct);
+      }
+
+      /// <summary>
+      /// The code of the type is called by the code of another one.
+      /// </summary>
+      internal bool Uses(int index)
+      {
+        return _used.Contains(index);
+      }
+    }
+
+    /// <param name="Keys">The bytes of the keys of its entries when they are names</param>
+    private sealed record Leaf(int Index, int Size, bool Struct, int Count, bool CanRead, int Keys);
+
+    /// <summary>
+    /// The most bytes a value of the member takes, 0 when its values are not written in runs.
+    /// </summary>
+    private static int MaxSize(MemberModel member)
+    {
+      if (!member.CanGet)
+        return 0;
+      switch (member.Kind)
+      {
+        case "Boolean": return 1;
+        case "SByte":
+        case "Byte": return 2;
+        case "Int16":
+        case "UInt16":
+        case "Char": return 3;
+        case "Int32":
+        case "UInt32":
+        case "Single": return 5;
+        case "Int64":
+        case "UInt64":
+        case "Double":
+        case "TimeSpan":
+        case "Enum": return 9;
+        default: return 0;
+      }
+    }
+
+    private static bool HasRuns(TypeModel type, List<int> unrolled, Leaves leaves)
+    {
+      for (int from = 0; from < unrolled.Count; from += UnrolledPart)
+      {
+        int to = System.Math.Min(from + UnrolledPart, unrolled.Count);
+        if (System.Array.Exists(Runs(type, unrolled, from, to, leaves, false), length => length > 0))
+          return true;
+        for (int position = from; position < to; position++)
+          if (leaves.Of(type.Members[unrolled[position]]) != null)
+            return true;
+      }
+      return false;
+    }
+
+    /// <summary>
+    /// The runs of the positions from..to: two or more numbers in a row, in the array layout also the leaves (one on its own too).
+    /// </summary>
+    /// <returns>Per position (from 0) the number of members of the run that starts there, otherwise 0</returns>
+    private static int[] Runs(TypeModel type, List<int> unrolled, int from, int to, Leaves leaves, bool map)
+    {
+      int[] runs = new int[to - from];
+      for (int position = from; position < to;)
+      {
+        int end = position;
+        bool leaf = false;
+        for (; end < to; end++)
+        {
+          MemberModel member = type.Members[unrolled[end]];
+          if (MaxSize(member) > 0)
+            continue;
+          if (map || leaves.Of(member) == null)
+            break;
+          leaf = true;
+        }
+        if (end - position > 1 || leaf)
+          runs[position - from] = end - position;
+        position = end == position ? end + 1 : end;
+      }
+      return runs;
+    }
+
+    private static void ArrayRun(CodeWriter w, TypeModel type, List<int> unrolled, int from, int to, Accessors accessors, Leaves leaves, Dictionary<string, string> locals)
+    {
+      int rest = 0;
+      for (int position = from; position < to; position++)
+        rest += leaves.Of(type.Members[unrolled[position]])?.Size ?? MaxSize(type.Members[unrolled[position]]);
+      Reserve(w, rest.ToString());
+      for (int position = from; position < to; position++)
+      {
+        MemberModel member = type.Members[unrolled[position]];
+        string v = locals[member.TypeName];
+        w.Line(v + " = " + Get(accessors, member) + ";");
+        Leaf leaf = leaves.Of(member);
+        if (leaf is null)
+        {
+          rest -= MaxSize(member);
+          RunItem(w, member, v, locals);
+          continue;
+        }
+
+        rest -= leaf.Size;
+        w.Line("if (" + (leaf.Struct ? "filter && " + CodeClass(leaf.Index) + ".Omitted(ref " + v + ")" : v + " == null") + ")");
+        w.Line("  at = " + Run + "Nil(b, at);");
+        w.Line("else if (" + (leaf.Struct ? "" : v + ".GetType() == typeof(" + member.TypeName + ") && ") + "p.Nested(" + position + ", c))");
+        w.Line("  at = " + CodeClass(leaf.Index) + ".Items(" + (leaf.Struct ? "ref " : "") + v + ", b, at, filter);");
+        w.Line("else // by its handler, outside the run");
+        w.Open();
+        w.Line("w.Pos = at;");
+        w.Line("if (!p.Value<" + member.TypeName + ">(" + position + ", c, " + v + ", null, infos[" + position + "]))");
+        w.Line("  w.Nil();");
+        Reserve(w, rest.ToString());
+        w.Close();
+      }
+      w.Line("w.Pos = at;");
+    }
+
+    private static void Reserve(CodeWriter w, string size)
+    {
+      w.Line("w.Ensure(" + size + ");");
+      w.Line("b = w.Buf;");
+      w.Line("at = w.Pos;");
+    }
+
+    private static void MapRun(CodeWriter w, TypeModel type, List<int> unrolled, int from, int to, Accessors accessors, Dictionary<string, string> locals)
+    {
+      int size = 0;
+      for (int position = from; position < to; position++)
+        size += MaxSize(type.Members[unrolled[position]]);
+      int keys = 0;
+      for (int position = from; position < to; position++)
+        keys += Key(type.Members[unrolled[position]].Name).Length;
+      Reserve(w, "names || indexes ? " + (size + KeySlack + keys) + " : " + (size + KeySlack) + " + " + Run + "KeysLength(keys, " + from + ", " + to + ")"); // the names are longer than the indexes
+      for (int position = from; position < to; position++)
+      {
+        MemberModel member = type.Members[unrolled[position]];
+        string v = locals[member.TypeName];
+        w.Line(v + " = " + Get(accessors, member) + ";");
+        RunEntry(w, member, v, position, locals);
+      }
+      w.Line("w.Pos = at;");
+    }
+
+    private static void MapLeaf(CodeWriter w, MemberModel member, int position, Accessors accessors, Leaves leaves, Dictionary<string, string> locals)
+    {
+      Leaf leaf = leaves.Of(member);
+      string v = locals[member.TypeName];
+      string value = "p.Value<" + member.TypeName + ">(" + position + ", c, " + v + ", keys[" + position + "], infos[" + position + "])";
+      w.Line(v + " = " + Get(accessors, member) + ";");
+      w.Line("if (" + (leaf.Struct ? "!filter || !" + CodeClass(leaf.Index) + ".Omitted(ref " + v + ")" : v + " != null && " + v + ".GetType() == typeof(" + member.TypeName + ")") + ")");
+      w.Open();
+      w.Line("byte[][] nested = p.NestedKeys(" + position + ", c, out bool plain, out bool indexed);");
+      w.Line("if (nested != null)");
+      w.Open();
+      WriteKey(w, position);
+      w.Line("w.Ensure(plain || indexed ? " + (leaf.Size + KeySlack + leaf.Keys) + " : " + (leaf.Size + KeySlack) + " + " + Run + "KeysLength(nested, 0, nested.Length));");
+      w.Line("w.Pos = " + CodeClass(leaf.Index) + ".Entries(" + (leaf.Struct ? "ref " : "") + v + ", w.Buf, w.Pos, filter, nested, plain, indexed);");
+      w.Line("count++;");
+      w.Close();
+      w.Line("else if (" + value + ")");
+      w.Line("  count++;");
+      w.Close();
+      if (leaf.Struct)
+        return;
+      w.Line("else if (" + value + ")");
+      w.Line("  count++;");
+    }
+
+    /// <summary>
+    /// The values of a leaf for the code of the objects that have one: <c>Items</c> (array layout) and <c>Entries</c> (map layout), with the header. The caller reserved the space.
+    /// </summary>
+    private static void LeafCode(CodeWriter w, TypeModel type, List<int> unrolled, Accessors accessors, string t)
+    {
+      for (int map = 0; map < 2; map++)
+      {
+        w.Line();
+        w.Line("internal static int " + (map == 1 ? "Entries" : "Items") + "(" + t + " o, byte[] b, int at, bool filter" + (map == 1 ? ", byte[][] keys, bool names, bool indexes)" : ")"));
+        w.Open();
+        if (map == 1)
+        {
+          w.Line("int count = 0;");
+          w.Line("int header = at++;");
+        }
+        else
+          w.Line("at = " + Run + "ShortArray(b, at, " + unrolled.Count + ");");
+        Dictionary<string, string> locals = ValueLocals(w, type, unrolled, null, position => true);
+        for (int position = 0; position < unrolled.Count; position++)
+        {
+          MemberModel member = type.Members[unrolled[position]];
+          string v = locals[member.TypeName];
+          w.Line(v + " = " + Get(accessors, member) + ";");
+          if (map == 1)
+            RunEntry(w, member, v, position, locals);
+          else
+            RunItem(w, member, v, locals);
+        }
+        if (map == 1)
+          w.Line(Run + "PatchShortMap(b, header, count);");
+        w.Line("return at;");
+        w.Close();
+      }
+    }
+
+    private static void RunItem(CodeWriter w, MemberModel member, string v, Dictionary<string, string> locals)
+    {
+      if (member.Nullable)
+      {
+        w.Line("at = " + v + ".HasValue ? " + Put(member, v + ".GetValueOrDefault()") + " : " + Run + "Nil(b, at);");
+        return;
+      }
+      w.Line("at = filter && " + Omitted(member, v) + " ? " + Run + "Nil(b, at) : " + Put(member, v) + ";");
+    }
+
+    private static void RunEntry(CodeWriter w, MemberModel member, string v, int position, Dictionary<string, string> locals)
+    {
+      w.Line("if (!filter || !(" + Omitted(member, v) + "))");
+      w.Open();
+      w.Line("at = " + PutKey(member.Name, position) + ";");
+      w.Line("at = " + (member.Nullable ? v + ".HasValue ? " + Put(member, v + ".GetValueOrDefault()") + " : " + Run + "Nil(b, at)" : Put(member, v)) + ";");
+      w.Line("count++;");
+      w.Close();
+    }
+
+    /// <summary>
+    /// Keys are stored in blocks of 8 bytes, the last one may go past the key (the value is written over it).
+    /// </summary>
+    private const int KeySlack = 8;
+
+    /// <summary>
+    /// The key as constants when the plan's keys are the names (GeneratedWritePlan.PlainNames), otherwise copied.
+    /// </summary>
+    private static string PutKey(string name, int position)
+    {
+      string copied = Run + "Key(b, at, keys[" + position + "])";
+      byte[] text = Encoding.UTF8.GetBytes(name);
+      if (text.Length > 40)
+        return copied;
+      List<byte> key = new List<byte>();
+      if (text.Length >= 32)
+        key.Add(0xD9);
+      key.Add((byte)(text.Length < 32 ? 0xA0 | text.Length : text.Length));
+      key.AddRange(text);
+      string at = "at";
+      for (int t = 0; t < key.Count; t += 8)
+      {
+        ulong block = 0;
+        int length = System.Math.Min(8, key.Count - t);
+        for (int i = 0; i < length; i++)
+          block |= (ulong)key[t + i] << (8 * i); // little-endian (PlainNames is false on other machines)
+        at = Run + "Block(b, " + at + ", 0x" + block.ToString("X", System.Globalization.CultureInfo.InvariantCulture) + "UL, " + length + ")";
+      }
+      return "names ? " + at + " : " + (position > 0x7F ? copied : "indexes ? " + Run + "IndexKey(b, at, " + position + ") : " + copied);
+    }
+
+    /// <summary>
+    /// The call writing a number: compact integers, big-endian (GeneratedCapabilities.Runs: with other options the runtime does not call this code). Constants, so the tests of them go.
+    /// </summary>
+    private static string Put(MemberModel member, string v)
+    {
+      const string encoding = ", true, false)";
+      switch (member.Kind)
+      {
+        case "Boolean": return Run + "Bool(b, at, " + v + ")";
+        case "Byte": return Run + "UInt8(b, at, " + v + ")";
+        case "Single":
+        case "Double": return Run + member.Kind + "(b, at, " + v + ", false)";
+        case "Char": return Run + "UInt16(b, at, " + v + encoding; // as an unsigned 16 bit integer, like MessagePack-CSharp
+        case "TimeSpan": return Run + "Int64(b, at, " + v + ".Ticks" + encoding;
+        case "Enum":
+          string method = EnumWriter(member.EnumUnderlying);
+          return Run + method + "(b, at, (" + member.EnumUnderlying + ")" + v + (method == "UInt8" ? ")" : encoding);
+        default: return Run + member.Kind + "(b, at, " + v + encoding;
+      }
+    }
+
+    #endregion
+
+    /// <summary>
     /// Declares one local per type of the values a writer writes itself (and the value type of a nullable), shared by the members of that type: a local per member in a block of its own is still an IL local
     /// of its own (136 in the writers of a class of 120 properties), and with the temporaries of the inlined calls the JIT went past its limits on such a method (no more inlining past 512 locals):
     /// generated writers were slower than the runtime's plans on wide classes. The runtime's compiled writers do the same.
     /// </summary>
+    /// <param name="nested">The objects written within this one also get a local, null when they are not</param>
+    /// <param name="inRun">Whether the member at an index of <paramref name="ids"/> is written in a run, which takes the value of a nullable without a local (an unused one is a compiler warning in the user's build)</param>
     /// <returns>The name of the local per type</returns>
-    private static Dictionary<string, string> ValueLocals(CodeWriter w, TypeModel type, List<int> ids)
+    private static Dictionary<string, string> ValueLocals(CodeWriter w, TypeModel type, List<int> ids, Leaves nested = null, System.Func<int, bool> inRun = null)
     {
       Dictionary<string, string> locals = new Dictionary<string, string>();
       for (int i = 0; i < ids.Count; i++)
       {
         MemberModel member = type.Members[ids[i]];
         if (!member.CanGet || member.Kind == "None")
+        {
+          if (nested != null && nested.Of(member) != null)
+            AddLocal(w, locals, member.TypeName);
           continue;
+        }
         AddLocal(w, locals, member.TypeName);
-        if (member.Nullable)
+        if (member.Nullable && (inRun == null || !inRun(i)))
           AddLocal(w, locals, member.ValueType);
       }
       return locals;
@@ -1077,6 +1842,14 @@ namespace LsMsgPack.Generator
     /// </summary>
     private static void ReadValue(CodeWriter w, MemberModel member, string done, Accessors accessors)
     {
+      ReadValue(w, member, null, done, accessors);
+    }
+
+    /// <param name="then">A statement before <paramref name="done"/>, null for none</param>
+    private static void ReadValue(CodeWriter w, MemberModel member, string then, string done, Accessors accessors)
+    {
+      if (then != null)
+        done = then + "\n" + done;
       string set = Set(accessors, member, "v") + ";";
       switch (member.Kind)
       {
@@ -1107,7 +1880,8 @@ namespace LsMsgPack.Generator
       w.Line("if (" + condition + ")");
       w.Open();
       w.Line(set);
-      w.Line(done);
+      foreach (string line in done.Split('\n'))
+        w.Line(line);
       w.Close();
     }
 

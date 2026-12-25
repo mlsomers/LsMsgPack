@@ -3,7 +3,6 @@ using LsMsgPackDebug;
 using LsMsgPack.TypeResolving.Filters;
 using LsMsgPack.TypeResolving.Interfaces;
 using MessagePack;
-using MessagePack.Resolvers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json.Linq;
 using PolyType;
@@ -144,7 +143,7 @@ namespace LsMsgPackInteropTests
 
     private static string[] MessagePackCSharp<T>(T value)
     {
-      return MsgPackKeys(MessagePackSerializer.Serialize(value, ContractlessStandardResolver.Options));
+      return MsgPackKeys(MessagePackSerializer.Serialize(value, MpcOptions.Contractless));
     }
 
     [TestMethod]

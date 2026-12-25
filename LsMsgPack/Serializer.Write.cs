@@ -307,6 +307,20 @@ namespace LsMsgPack
         WriteBoxed(c, value, info);
     }
 
+    /// <summary>
+    /// A value of exactly the member's type is written by the plan of its type and nothing else (its handler is an <see cref="ObjectHandler{T}"/>: no converter, callbacks, cycle tracking, kept values,
+    /// references, type id), without the filters that are asked for the member: the code of the object that has it may write it itself.
+    /// </summary>
+    internal bool WritesPlainly(FullPropertyInfo info)
+    {
+      Type type = info.DeclaredType;
+      if (type.IsPrimitive || type.IsAbstract || type.IsArray || info.AssignedToType != type || info.MemberConverter != null || CallsShouldSerialize(info)
+        || info.CustomAttributes.ContainsKey(nameof(DefaultValueAttribute)) || info.CustomAttributes.ContainsKey(nameof(SerializeEnumerableAttribute)) || GetTypeInfo(type).Kind != TypeKind.Complex)
+        return false;
+      object handler = _handlers.TryGetValue(type, out object found) ? found : _handlers.GetOrAdd(type, t => CreateHandler(t));
+      return handler != null && handler.GetType().IsGenericType && handler.GetType().GetGenericTypeDefinition() == typeof(ObjectHandler<>);
+    }
+
     /// <returns>null when the runtime has no code for any handler of the type (NativeAOT, a value type): <see cref="Handler{T}"/> makes it</returns>
     private object CreateHandler(Type type)
     {
@@ -733,7 +747,9 @@ namespace LsMsgPack
     /// <summary>
     /// The encoded ids of the properties of a schema session (cached per array, which the session caches per type).
     /// </summary>
-    internal byte[][] SessionKeys(FullPropertyInfo[] infos)
+    /// <param name="indexKeys">The plan's <see cref="ObjectPlan.IndexKeys"/>: returned when the ids are those (the positions, as in every session without custom ids), so the compiled writers,
+    /// which have them as constants, recognize them by reference</param>
+    internal byte[][] SessionKeys(FullPropertyInfo[] infos, byte[][] indexKeys)
     {
       if (_sessionKeys.TryGetValue(infos, out byte[][] keys))
         return keys;
@@ -741,6 +757,8 @@ namespace LsMsgPack
       keys = new byte[infos.Length][];
       for (int t = 0; t < infos.Length; t++)
         keys[t] = EncodeKey(infos[t].PropertyId);
+      if (SameKeys(keys, indexKeys))
+        keys = indexKeys;
       try
       {
         _sessionKeys.Add(infos, keys);
@@ -749,6 +767,16 @@ namespace LsMsgPack
       {
       }
       return keys;
+    }
+
+    private static bool SameKeys(byte[][] keys, byte[][] others)
+    {
+      if (others is null || keys.Length != others.Length)
+        return false;
+      for (int t = keys.Length - 1; t >= 0; t--)
+        if (!new ReadOnlySpan<byte>(keys[t]).SequenceEqual(others[t]))
+          return false;
+      return true;
     }
 
     #endregion
@@ -1426,7 +1454,7 @@ namespace LsMsgPack
 
       Type type = info.Type;
       Type definition = type.IsGenericType ? type.GetGenericTypeDefinition() : null;
-      if ((CanBindDelegates || Generated(type) != null) // without dynamic code only the instantiations of the generated code exist, not those of every runtime type
+      if ((CanBindDelegates || SharesCollections || Generated(type) != null) // without dynamic code only the instantiations of the generated code and the kept ones (KeepsCodeFor) exist, not those of every runtime type
         && (IsVector(type) || definition == typeof(List<>) || definition == typeof(HashSet<>) || definition == typeof(Dictionary<,>)))
       {
         object handler = _handlers.TryGetValue(type, out object found) ? found : _handlers.GetOrAdd(type, t => CreateHandler(t));

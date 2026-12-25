@@ -4,9 +4,9 @@ using LsMsgPackUnitTests;
 using LsMsgPack.TypeResolving.Interfaces;
 using MessagePack;
 using MessagePack.Formatters;
-using MessagePack.Resolvers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json;
+using SerializerFoundation;
 using System;
 using System.Collections.Generic;
 
@@ -18,9 +18,9 @@ namespace LsMsgPackInteropTests
   /// <list type="bullet">
   /// <item>Objects: LsMsgPack writes maps keyed by property names, or by indexes into a schema that precedes them (<see cref="MsgPackSettings.UseIndexedSchema"/>, the default).
   /// MessagePack-CSharp writes arrays ([Key(int)], its recommendation) or maps keyed by names (contractless or [Key(string)]). LsMsgPack reads and writes such arrays with <see cref="ObjectLayout.Array"/> in the same order.</item>
-  /// <item>Guid: LsMsgPack bin 16 in the order of Guid.ToByteArray(), MessagePack-CSharp a string (NativeGuidResolver writes the same bytes as LsMsgPack).</item>
+  /// <item>Guid: LsMsgPack bin 16 in the order of Guid.ToByteArray(), MessagePack-CSharp a string (its DotNetOptimizedGuidFormatter writes the same bytes as LsMsgPack).</item>
   /// <item>decimal: LsMsgPack extension type 1 (the 16 bytes of System.Decimal), MessagePack-CSharp a string (LsMsgPack reads that).</item>
-  /// <item>Polymorphism: LsMsgPack a type id in the object's map (key ""), MessagePack-CSharp [Union]: a two element array [key, object].</item>
+  /// <item>Polymorphism: LsMsgPack a type id in the object's map (key ""), MessagePack-CSharp [UnionTag]: a two element array [key, object].</item>
   /// </list>
   /// </summary>
   public enum MpcSize { Small, [System.Runtime.Serialization.EnumMember(Value = "XL")] Large }
@@ -28,9 +28,9 @@ namespace LsMsgPackInteropTests
   [MessagePackObject]
   public class MpcEnumHolder
   {
-    [Key(0), MessagePackFormatter(typeof(EnumAsStringFormatter<MpcSize>))] public MpcSize ByName { get; set; } // LsMsgPack recognizes the formatter
+    [Key(0), MessagePackFormatter(typeof(EnumAsStringFormatterFactory<MpcSize>))] public MpcSize ByName { get; set; } // LsMsgPack recognizes the formatter
     [Key(1)] public MpcSize ByNumber { get; set; }
-    [Key(2), MessagePackFormatter(typeof(EnumAsStringFormatter<UnitOfMeasure>))] public UnitOfMeasure Unit { get; set; }
+    [Key(2), MessagePackFormatter(typeof(EnumAsStringFormatterFactory<UnitOfMeasure>))] public UnitOfMeasure Unit { get; set; }
   }
 
   public abstract class MessagePackCSharpTests
@@ -40,28 +40,26 @@ namespace LsMsgPackInteropTests
     private static readonly MsgPackSettings Indexed = new MsgPackSettings() { UseIndexedSchema = true };
     private static readonly MsgPackSettings Named = new MsgPackSettings() { UseIndexedSchema = false, DateTimeFormat = DateTimeFormat.Timestamp, ObjectLayout = ObjectLayout.Map }; // contractless reads maps keyed by names (and timestamps as dates)
 
-    private static readonly MessagePackSerializerOptions Standard = MessagePackSerializerOptions.Standard;
-    private static readonly MessagePackSerializerOptions Contractless = ContractlessStandardResolver.Options;
+    private static readonly MessagePackSerializerOptions Standard = MessagePackSerializerOptions.Default;
+    private static readonly MessagePackSerializerOptions Contractless = MpcOptions.Contractless;
 
     /// <summary>
     /// Guid as bin 16 in the order of Guid.ToByteArray(), like LsMsgPack
     /// </summary>
-    private static readonly MessagePackSerializerOptions ContractlessBinaryGuid = Standard.WithResolver(
-      CompositeResolver.Create(NativeGuidResolver.Instance, ContractlessStandardResolver.Instance));
+    private static readonly MessagePackSerializerOptions ContractlessBinaryGuid = MpcOptions.Create(
+      new BinaryFormatterFactory(BinaryFormatterFactory.Decimals.Text), MessagePackFormatterFactory.Default.WithContractless());
 
     /// <summary>
     /// Reads what LsMsgPack writes for the invoices (property names)
     /// </summary>
-    private static readonly MessagePackSerializerOptions ContractlessLsMsgPack = Standard.WithResolver(CompositeResolver.Create(
-      new IMessagePackFormatter[] { LsMsgPackDecimalFormatter.Instance },
-      new IFormatterResolver[] { NativeGuidResolver.Instance, ContractlessStandardResolver.Instance }));
+    private static readonly MessagePackSerializerOptions ContractlessLsMsgPack = MpcOptions.Create(
+      new BinaryFormatterFactory(BinaryFormatterFactory.Decimals.LsMsgPack), MessagePackFormatterFactory.Default.WithContractless());
 
     /// <summary>
     /// Integer keys ([Key(n)], arrays), Guids and decimals as LsMsgPack writes them
     /// </summary>
-    private static readonly MessagePackSerializerOptions StandardLsMsgPack = Standard.WithResolver(CompositeResolver.Create(
-      new IMessagePackFormatter[] { LsMsgPackDecimalFormatter.Instance },
-      new IFormatterResolver[] { NativeGuidResolver.Instance, StandardResolver.Instance }));
+    private static readonly MessagePackSerializerOptions StandardLsMsgPack = MpcOptions.Create(
+      new BinaryFormatterFactory(BinaryFormatterFactory.Decimals.LsMsgPack), MessagePackFormatterFactory.Default);
 
     /// <summary>
     /// What MessagePack-CSharp writes for integer keys: arrays in the order of the keys (here the declaration order), every value, no type ids
@@ -115,7 +113,9 @@ namespace LsMsgPackInteropTests
       byte[] bytes = Serializer.Serialize(AllInvoices[1], Indexed);
       Assert.Throws<MessagePackSerializationException>(() => MessagePackSerializer.Deserialize<Invoice>(bytes, ContractlessLsMsgPack));
 
-      MessagePackSerializer.Deserialize<object>(bytes, Contractless, out int bytesRead);
+      ReadOnlySpanReadBuffer buffer = new ReadOnlySpanReadBuffer(bytes);
+      MessagePackSerializer.Deserialize<ReadOnlySpanReadBuffer, object>(ref buffer, Contractless);
+      long bytesRead = buffer.BytesConsumed;
       Assert.IsTrue(bytesRead < bytes.Length, $"{bytesRead} of {bytes.Length} bytes read");
 
       // and LsMsgPack expects a schema by default
@@ -162,7 +162,7 @@ namespace LsMsgPackInteropTests
     }
 
     /// <summary>
-    /// Enums by name: MessagePack-CSharp's <c>[MessagePackFormatter(typeof(EnumAsStringFormatter&lt;T&gt;))]</c> on a member is recognized, its resolver for all enums is <see cref="EnumFormat.Name"/>.
+    /// Enums by name: MessagePack-CSharp's <c>[MessagePackFormatter(typeof(EnumAsStringFormatterFactory&lt;T&gt;))]</c> on a member is recognized, its resolver for all enums is <see cref="EnumFormat.Name"/>.
     /// </summary>
     [TestMethod]
     public void SameBytes_EnumsByName()
@@ -176,7 +176,7 @@ namespace LsMsgPackInteropTests
       Assert.AreEqual(UnitOfMeasure.Liter, back.Unit);
       Assert.AreEqual(MpcSize.Large, MessagePackSerializer.Deserialize<MpcEnumHolder>(ls, StandardLsMsgPack).ByName);
 
-      MessagePackSerializerOptions allByName = Standard.WithResolver(CompositeResolver.Create(DynamicEnumAsStringResolver.Instance, StandardResolver.Instance));
+      MessagePackSerializerOptions allByName = MpcOptions.Create(new GenericEnumAsStringFormatterFactory(), MessagePackFormatterFactory.Default);
       MsgPackSettings names = new MsgPackSettings() { UseIndexedSchema = false, ObjectLayout = ObjectLayout.Map, EnumFormat = EnumFormat.Name };
       foreach (object value in new object[] { UnitOfMeasure.Box, MpcSize.Small, MpcSize.Large })
       {

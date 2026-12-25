@@ -35,7 +35,15 @@ namespace LsMsgPack.IO
     {
       Pos = 0;
       _compact = options._dynamicallyCompact;
-      _littleEndian = BitConverter.IsLittleEndian != MsgPackOptions.SwapEndianChoice(options, 2);
+      _littleEndian = LittleEndianFor(options);
+    }
+
+    /// <summary>
+    /// The byte order of multi-byte values with these options (every writer of a serializer has the one of its options).
+    /// </summary>
+    internal static bool LittleEndianFor(MsgPackOptions options)
+    {
+      return BitConverter.IsLittleEndian != MsgPackOptions.SwapEndianChoice(options, 2);
     }
 
     internal bool Compact { get { return _compact; } }
@@ -130,6 +138,18 @@ namespace LsMsgPack.IO
       else
         to = from;
       Pos = pos + count;
+    }
+
+    /// <summary>
+    /// A key of one byte: the index of a property in the indexed schema, below 128.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void IndexKey(byte key)
+    {
+      Ensure(1);
+      int pos = Pos;
+      Buf[pos] = key;
+      Pos = pos + 1;
     }
 
     internal void Raw(byte[] bytes, int offset, int count)

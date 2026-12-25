@@ -753,6 +753,8 @@ namespace LsMsgPack.Reading
         Positional = (code.Capabilities & positional) == positional;
         for (int t = 0; t < infos.Length; t++)
           Props[t].GeneratedId = Props[t] is PopulatePropReader ? -1 : serializer.ReadMember(code, infos[t]); // the generated code would assign a new instance
+        if ((code.Capabilities & GeneratedCapabilities.ReadRuns) != 0)
+          GeneratedRead = new GeneratedReadPlan(GeneratedRead, serializer, type, code, Props, infos, serializer.PredictedPositions(code, infos));
         if (map && serializer.InUnrolledOrder(code, infos)) // also ignoring case: only keys that are the names are read straight-line, the loop matches the others (FindOrMatchIgnoringCase)
           NamesInOrder = Props;
       }
@@ -1432,7 +1434,18 @@ namespace LsMsgPack.Reading
       }
       else if (set != null && !set.IsStatic && Writing.PropWriter.SharesCode(property.DeclaringType, property.PropertyType)) // NativeAOT: classes share the code (see there)
       {
-        PropReader shared = Writing.PropWriter.Shared(serializer, typeof(PropReader<,>), new[] { property.DeclaringType, property.PropertyType }, info, set) as PropReader;
+        PropReader shared = Writing.PropWriter.Shared(serializer, typeof(PropReader<,>), new[] { property.DeclaringType, property.PropertyType }, serializer, info, set) as PropReader;
+        if (shared != null)
+          return shared;
+      }
+      else if (set != null && !set.IsStatic && Writing.PropWriter.SharesValueCode(property.DeclaringType, property.PropertyType, out Type read)) // the usual value types, enums as their numbers
+      {
+        ValueReader reader = read == property.PropertyType ? null : serializer.EnumNumberReader(info, read); // null too when something else reads the enum
+        PropReader shared = null;
+        if (reader != null)
+          shared = Writing.PropWriter.Shared(serializer, typeof(PropReader<,>), new[] { property.DeclaringType, read }, serializer, info, set, reader) as PropReader;
+        else if (read == property.PropertyType)
+          shared = Writing.PropWriter.Shared(serializer, typeof(PropReader<,>), new[] { property.DeclaringType, read }, serializer, info, set) as PropReader;
         if (shared != null)
           return shared;
       }
@@ -1525,6 +1538,13 @@ namespace LsMsgPack.Reading
       _serializer = serializer;
       _set = (Action<TTarget, TValue>)Delegate.CreateDelegate(typeof(Action<TTarget, TValue>), set);
       _nil = NilOf<TValue>(serializer, info);
+    }
+
+    /// <param name="set">Of an enum property, <typeparamref name="TValue"/> is its underlying type (<see cref="Writing.PropWriter.SharesValueCode"/>)</param>
+    /// <param name="reader">Reads the enum as its number</param>
+    public PropReader(Serializer serializer, FullPropertyInfo info, MethodInfo set, ValueReader<TValue> reader) : this(serializer, info, set)
+    {
+      _reader = reader;
     }
 
     /// <param name="field">Set by a delegate compiled from an expression (not readonly)</param>

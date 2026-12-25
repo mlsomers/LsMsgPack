@@ -87,8 +87,8 @@ namespace LsMsgPack.Meta
           return OfConverter(FirstTypeArgument(attribute), "System.Text.Json.Serialization.JsonStringEnumConverter", "System.Text.Json.Serialization.JsonStringEnumConverter`1", "System.Text.Json.Serialization.JsonNumberEnumConverter`1");
         case "Newtonsoft.Json.JsonConverterAttribute": // [JsonConverter(typeof(StringEnumConverter))]: its naming arguments are not followed (the names as declared, or their [EnumMember] names)
           return OfConverter(FirstTypeArgument(attribute), "Newtonsoft.Json.Converters.StringEnumConverter", null, null);
-        case "MessagePack.MessagePackFormatterAttribute": // [MessagePackFormatter(typeof(EnumAsStringFormatter<T>))]
-          return OfConverter(FirstTypeArgument(attribute), null, "MessagePack.Formatters.EnumAsStringFormatter`1", "MessagePack.Formatters.GenericEnumFormatter`1");
+        case "MessagePack.MessagePackFormatterAttribute": // [MessagePackFormatter(typeof(EnumAsStringFormatterFactory<T>))], before its version 4 EnumAsStringFormatter<T>
+          return OfConverter(FirstTypeArgument(attribute), "MessagePack.Formatters.EnumAsStringFormatterFactory`1", "MessagePack.Formatters.EnumAsStringFormatter`1", "MessagePack.Formatters.GenericEnumFormatter`1");
         case "MsgPack.Serialization.MessagePackEnumAttribute": // MsgPack.Cli: SerializationMethod = EnumSerializationMethod.ByName (its default) or ByUnderlyingValue
           return OfMethod(attribute, EnumFormat.Name);
         case "MsgPack.Serialization.MessagePackEnumMemberAttribute": // MsgPack.Cli: SerializationMethod = EnumMemberSerializationMethod.Default (the enum decides), ByName or ByUnderlyingValue

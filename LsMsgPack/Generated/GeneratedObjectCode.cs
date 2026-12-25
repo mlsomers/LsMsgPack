@@ -116,7 +116,19 @@ namespace LsMsgPack.Generated
     /// The writers write DateTimes in the format of the plan (<see cref="GeneratedWritePlan.DateTimestamp"/>: <see cref="MsgPackWriter.NativeDateTime"/> by default; version 6).
     /// Without it (the code writes timestamps) the runtime writes the DateTime members of a serializer with <c>DateTimeFormat.Native</c>.
     /// </summary>
-    DateTimeFormats = 2048
+    DateTimeFormats = 2048,
+
+    /// <summary>
+    /// <see cref="GeneratedObjectCode{T}.WriteUnrolled"/> and <see cref="GeneratedObjectCode{T}.WriteUnrolledMap"/> write numbers in the default encoding (compact integers, big-endian: <see cref="MsgPackRun"/>;
+    /// version 7). With other options the runtime calls <see cref="GeneratedObjectCode{T}.Write"/>.
+    /// </summary>
+    Runs = 4096,
+
+    /// <summary>
+    /// <see cref="GeneratedObjectCode{T}.ReadPositional"/> reads the positions that are <see cref="GeneratedObjectCode.UnrolledIds"/> straight-line (<see cref="GeneratedReadPlan.Limit"/>), and both
+    /// layouts read the objects of only numbers within the object (<see cref="GeneratedReadPlan.NestedItems"/>; version 8): the runtime makes a <see cref="GeneratedReadPlan"/> per type.
+    /// </summary>
+    ReadRuns = 8192
   }
 
   /// <summary>
@@ -243,19 +255,19 @@ namespace LsMsgPack.Generated
         if (p.UnrolledMap)
         {
           end = 0; // only for trimmed arrays
-          return WriteUnrolledMap(c, (T)value, keys, infos, p);
+          return WriteUnrolledMap(c, Unsafe.As<T>(value), keys, infos, p); // the plan is of the value's type; a cast is a lookup in shared generic code
         }
       }
       else if (p.UnrolledTrimmed) // ObjectPlan.WriteTrimmed (arrays without trimming that are not unrolled call Write)
-        return WriteUnrolledTrimmed(c, (T)value, infos, p, out end);
+        return WriteUnrolledTrimmed(c, Unsafe.As<T>(value), infos, p, out end);
       if (p.UntilCompiled > 0)
         p.CountLoop();
-      return Write(c, (T)value, keys, infos, p, out end);
+      return Write(c, Unsafe.As<T>(value), keys, infos, p, out end);
     }
 
     internal sealed override void WriteUnrolledBoxed(WriteContext c, object value, FullPropertyInfo[] infos, GeneratedWritePlan p)
     {
-      WriteUnrolled(c, (T)value, infos, p);
+      WriteUnrolled(c, Unsafe.As<T>(value), infos, p);
     }
 
     internal sealed override void ReadPositionalBoxed(ReadContext c, object target, PropReader[] props, int items, GeneratedReadPlan p)
@@ -442,6 +454,28 @@ namespace LsMsgPack.Generated
     /// </summary>
     public readonly bool DecimalString;
 
+    /// <summary>
+    /// The keys of the maps of this plan are the .NET names of the properties, encoded in UTF-8 with the shortest header: the generated code has them as constants (little-endian machines).
+    /// </summary>
+    public bool PlainNames { get; private set; }
+
+    /// <param name="keys">The keys of the plan, which every map written with it has</param>
+    internal void SetNames(byte[][] keys)
+    {
+      if (!BitConverter.IsLittleEndian)
+        return;
+      for (int t = 0; t < keys.Length; t++)
+      {
+        byte[] name = System.Text.Encoding.UTF8.GetBytes(_infos[t].Name);
+        int header = name.Length < 32 ? 1 : 2;
+        byte[] key = keys[t];
+        if (key.Length != name.Length + header || name.Length > 255 || key[0] != (header == 1 ? (byte)(0xA0 | name.Length) : (byte)0xD9) || (header == 2 && key[1] != (byte)name.Length)
+          || !new ReadOnlySpan<byte>(key, header, name.Length).SequenceEqual(name))
+          return;
+      }
+      PlainNames = true;
+    }
+
     internal readonly bool Unrolled;
 
     /// <summary>
@@ -470,6 +504,12 @@ namespace LsMsgPack.Generated
     /// The plan that compiles the writer after <see cref="UntilCompiled"/>.
     /// </summary>
     internal ObjectPlan LoopPlan;
+
+    /// <summary>
+    /// The plan this is the compiled writer of (set before it is compiled), null for generated code.
+    /// </summary>
+    internal ObjectPlan CompiledFor;
+    internal Serializer Serializer { get { return _serializer; } }
     private readonly PropWriter[] _props;
     private readonly Serializer _serializer;
 
@@ -489,14 +529,26 @@ namespace LsMsgPack.Generated
       /// <see cref="FilterNone"/>, <see cref="FilterDefault"/> or <see cref="FilterBoxed"/>, decided when the plan is built.
       /// </summary>
       internal byte Filter;
+
+      /// <summary>
+      /// The plan of an object the generated code writes within this one (<see cref="Nested"/>), found at the first value; null when there is none.
+      /// </summary>
+      internal ObjectPlan Nested;
+
+      /// <summary>
+      /// <see cref="Nested"/> was looked for and the value is left to its handler.
+      /// </summary>
+      internal bool NotNested;
     }
+
+    private readonly FullPropertyInfo[] _infos;
 
     private const byte FilterNone = 0;
     private const byte FilterDefault = 1; // FilterDefaultValues, typed (ValueHandler.IncludeByDefault)
     private const byte FilterBoxed = 2; // a [DefaultValue]: the properties a filter decides by their owner have no generated member (Serializer.WriteMember)
 
     internal GeneratedWritePlan(Serializer serializer, GeneratedObjectCode code, int[] ids, bool filterDefaults, bool unspecifiedIsUtc, bool dateTimestamp, bool trim, byte decimalCode, bool guidString, bool decimalString,
-      bool unrolled, bool unrolledMap, bool unrolledTrimmed, PropWriter[] props)
+      bool unrolled, bool unrolledMap, bool unrolledTrimmed, PropWriter[] props, FullPropertyInfo[] infos)
     {
       _serializer = serializer;
       Code = code;
@@ -515,6 +567,89 @@ namespace LsMsgPack.Generated
       UnrolledMap = unrolledMap;
       UnrolledTrimmed = unrolledTrimmed;
       _props = props;
+      _infos = infos;
+    }
+
+    /// <summary>
+    /// Whether the keys of a map are the positions of the properties (<see cref="ObjectPlan.IndexKeys"/>: the indexed schema without custom ids), which the generated code has as constants: one byte below 128, so not with DynamicallyCompact off.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool AreIndexes(byte[][] keys)
+    {
+      return ReferenceEquals(keys, _indexKeys);
+    }
+
+    private byte[][] _indexKeys;
+
+    internal void SetIndexes(byte[][] keys)
+    {
+      if (keys.Length > 0 && keys[0].Length == 1) // DynamicallyCompact = false writes them longer
+        _indexKeys = keys;
+    }
+
+    /// <summary>
+    /// Whether the generated code writes the value at the position, an object of only numbers, within this one (array layout): when these options write its type by the same context's unrolled code
+    /// and nothing else (<see cref="Serializer.WritesPlainly"/>). Does what the runtime does before the values (the type's place in the schema, the depth), so only for a value that is written.
+    /// </summary>
+    /// <returns>false: <see cref="Value{T}"/> writes it</returns>
+    public bool Nested(int position, WriteContext c)
+    {
+      ref ValueEntry entry = ref _values[position];
+      ObjectPlan plan = entry.Nested;
+      if (plan is null && (entry.NotNested || (plan = FindNested(position, c, false)) is null))
+        return false;
+      if (c.UsesSchema)
+        c.BeginNested(plan);
+      c.CheckNested(1);
+      return true;
+    }
+
+    /// <summary>
+    /// <see cref="Nested"/> for the map layout.
+    /// </summary>
+    /// <param name="indexes"><see cref="AreIndexes"/></param>
+    /// <inheritdoc cref="NestedKeys(int, WriteContext, out bool)"/>
+    public byte[][] NestedKeys(int position, WriteContext c, out bool plainNames, out bool indexes)
+    {
+      byte[][] keys = NestedKeys(position, c, out plainNames);
+      indexes = keys != null && ReferenceEquals(keys, _values[position].Nested.IndexKeys);
+      return keys;
+    }
+
+    /// <summary>
+    /// <see cref="Nested"/> for the map layout.
+    /// </summary>
+    /// <param name="plainNames"><see cref="PlainNames"/> of the object's plan</param>
+    /// <returns>The keys of the object's properties, null: <see cref="Value{T}"/> writes it</returns>
+    public byte[][] NestedKeys(int position, WriteContext c, out bool plainNames)
+    {
+      plainNames = false;
+      ref ValueEntry entry = ref _values[position];
+      ObjectPlan plan = entry.Nested;
+      if (plan is null && (entry.NotNested || (plan = FindNested(position, c, true)) is null))
+        return null;
+      byte[][] keys = c.BeginObject(plan, out FullPropertyInfo[] unused);
+      c.CheckNested(1);
+      plainNames = plan.GeneratedPlan.PlainNames;
+      return keys;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private ObjectPlan FindNested(int position, WriteContext c, bool map)
+    {
+      FullPropertyInfo info = _infos[position];
+      if (_serializer.WritesPlainly(info))
+      {
+        ObjectPlan plan = _serializer.Plan(info.DeclaredType, !c.UsesSchema); // the mode is the one of this plan
+        GeneratedWritePlan generated = plan.GeneratedPlan;
+        if (generated != null && (map ? generated.UnrolledMap : generated.Unrolled) && generated.Code.GetType().DeclaringType == Code.GetType().DeclaringType) // of the same context: the code this one calls
+        {
+          _values[position].Nested = plan;
+          return plan;
+        }
+      }
+      _values[position].NotNested = true;
+      return null;
     }
 
     /// <summary>
@@ -536,6 +671,31 @@ namespace LsMsgPack.Generated
     public bool Runtime(int position, WriteContext c, object target, byte[] key, FullPropertyInfo info)
     {
       return _props[position].Write(c, target, key, info);
+    }
+
+    /// <summary>
+    /// The entries of a map by the runtime's writers: keys other than the ones a compiled writer has as constants.
+    /// </summary>
+    /// <returns>The number of entries written</returns>
+    internal int RuntimeEntries(WriteContext c, object target, byte[][] keys, FullPropertyInfo[] infos)
+    {
+      int count = 0;
+      for (int t = 0; t < _props.Length; t++)
+        if (_props[t].Write(c, target, keys[t], infos[t]))
+          count++;
+      return count;
+    }
+
+    /// <summary>
+    /// <see cref="RuntimeEntries(WriteContext, object, byte[][], FullPropertyInfo[])"/> for a struct by reference.
+    /// </summary>
+    internal int RuntimeEntries<T>(WriteContext c, ref T target, byte[][] keys, FullPropertyInfo[] infos)
+    {
+      int count = 0;
+      for (int t = 0; t < _props.Length; t++)
+        if (Runtime(t, c, ref target, keys[t], infos[t]))
+          count++;
+      return count;
     }
 
     /// <summary>
@@ -608,12 +768,153 @@ namespace LsMsgPack.Generated
     /// </summary>
     public readonly bool DecimalString;
 
-    internal GeneratedReadPlan(byte decimalCode, bool guidString, bool decimalString)
+    /// <summary>
+    /// The byte order of the numbers in the data (<see cref="LsMsgPack.IO.MsgPackReadRun"/>).
+    /// </summary>
+    public readonly bool Little;
+
+    /// <summary>
+    /// The options limit the number of objects or items: an object read within the one that has it is counted (<see cref="MsgPackReader.CountNested"/>).
+    /// </summary>
+    public readonly bool Counted;
+
+    // Only in the plan of one type (GeneratedCapabilities.ReadRuns)
+    private readonly Serializer _serializer;
+    private readonly GeneratedObjectCode _code;
+    private readonly FullPropertyInfo[] _infos;
+    private readonly CompiledReads _order;
+    private readonly int _predicted;
+    private readonly PropReader[] _inOrder; // the properties when they are all of GeneratedObjectCode.UnrolledIds in that order, null otherwise
+    private readonly NestedState[] _nested;
+
+    /// <summary>
+    /// How an object of only numbers at a position is read, decided when the first one is.
+    /// </summary>
+    private sealed class NestedState
+    {
+      internal bool Items;
+      internal bool Entries;
+      internal CompiledReader.NestedBinding Binding; // null without the indexed schema
+    }
+
+    internal GeneratedReadPlan(byte decimalCode, bool guidString, bool decimalString, bool little, bool counted)
     {
       DecimalCode = decimalCode;
       GuidString = guidString;
       DecimalString = decimalString;
+      Little = little;
+      Counted = counted;
     }
+
+    /// <summary>
+    /// The plan of one type: its code reads arrays straight-line (<see cref="GeneratedCapabilities.ReadRuns"/>).
+    /// </summary>
+    /// <param name="props">The properties of the type's read plan</param>
+    /// <param name="predicted">How many of them are the first of <see cref="GeneratedObjectCode.UnrolledIds"/></param>
+    internal GeneratedReadPlan(GeneratedReadPlan options, Serializer serializer, Type type, GeneratedObjectCode code, PropReader[] props, FullPropertyInfo[] infos, int predicted)
+      : this(options.DecimalCode, options.GuidString, options.DecimalString, options.Little, options.Counted)
+    {
+      _serializer = serializer;
+      _code = code;
+      _infos = infos;
+      _order = new CompiledReads(serializer, type, null, props, false, false); // only for its Limit
+      _predicted = predicted;
+      if (predicted == props.Length && predicted == code.UnrolledIds.Length)
+        _inOrder = props;
+      _nested = new NestedState[props.Length];
+    }
+
+    /// <summary>
+    /// The number of values of an array the generated code reads straight-line: up to the first position that is not the property the generator predicted (another order, or a schema of a class with
+    /// other properties). The loop reads the ones after them.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int Limit(PropReader[] props, ReadContext c, int items)
+    {
+      return Math.Min(items, Math.Min(_predicted, _order.Limit(props, c)));
+    }
+
+    /// <summary>
+    /// The plan's properties when the entries of a map may be read straight-line by the generated <see cref="GeneratedObjectCode{T}.ReadMap"/>: keyed by names
+    /// (<see cref="GeneratedIO.NamesInOrder"/>), or with the indexed schema by their positions, when the schema's entry of the type starts with all of them in the predicted order.
+    /// </summary>
+    /// <param name="names">Whether the keys are names, otherwise positions</param>
+    /// <returns>null: the keys are read by the loop</returns>
+    public PropReader[] KeysInOrder(ReadContext c, ReadPlan plan, PropReader[] bound, int count, out bool names)
+    {
+      names = !c.Schema;
+      if (names)
+        return plan.NamesInOrder;
+      return count != 0 && _inOrder != null && _order.Limit(bound, c) == _predicted ? _inOrder : null; // without entries nothing is bound
+    }
+
+    /// <summary>
+    /// Whether the generated code may read the value at the position, an object of only numbers, within this one (array layout): when these options read its type by the same context's code and nothing
+    /// else (<see cref="Serializer.ReadsPlainly"/>), its items are in the predicted order and it is not too deep (its reader gives the error).
+    /// </summary>
+    public bool NestedItems(int position, ReadContext c)
+    {
+      NestedState state = _nested[position] ?? FindNested(position);
+      return state.Items && c.Depth < c.R.MaxDepth && (state.Binding is null || state.Binding.InOrder(c));
+    }
+
+    /// <summary>
+    /// <see cref="NestedItems"/> for a map (keyed by names, or by positions with the indexed schema).
+    /// </summary>
+    public bool NestedEntries(int position, ReadContext c)
+    {
+      if (c.Schema)
+        return NestedItems(position, c);
+      return (_nested[position] ?? FindNested(position)).Entries && c.Depth < c.R.MaxDepth;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private NestedState FindNested(int position)
+    {
+      NestedState state = new NestedState();
+      FullPropertyInfo info = _infos[position];
+      Type type = info.DeclaredType;
+      if (Population.Of(info, _serializer.Options) == MemberPopulation.Replace && _serializer.ReadsPlainly(type, info))
+      {
+        ReadPlan plan = _serializer.GetReadPlan(type); // here, not in the constructor: a class can lead back to the one whose plan is made
+        GeneratedObjectCode code = plan?.Code;
+        if (code != null && (code.Capabilities & GeneratedCapabilities.ReadRuns) != 0 && code.GetType().DeclaringType == _code.GetType().DeclaringType) // of the same context: the code this one calls
+        {
+          PropReader[] props = plan.Props;
+          int[] unrolled = code.UnrolledIds;
+          bool all = props.Length == unrolled.Length;
+          for (int t = 0; all && t < unrolled.Length; t++)
+            all = props[t].GeneratedId == unrolled[t];
+          state.Items = all;
+          state.Entries = all && plan.NamesInOrder != null;
+          if (_serializer.Options._useIndexedSchema)
+            state.Binding = new CompiledReader.NestedBinding(_serializer, type, props.Length);
+        }
+      }
+      _nested[position] = state;
+      return state;
+    }
+  }
+
+  /// <summary>
+  /// The kind of keys of a map the generated code reads straight-line, as a type argument (<see cref="NameKeys"/> or <see cref="IndexKeys"/>): the compilers make a copy of the code for each, without a test
+  /// per key (one test per key made generated code read names 16% slower).
+  /// </summary>
+  [EditorBrowsable(EditorBrowsableState.Never)]
+  public interface IKeys
+  {
+  }
+
+  /// <summary>The names of the properties.</summary>
+  [EditorBrowsable(EditorBrowsableState.Never)]
+  public struct NameKeys : IKeys
+  {
+  }
+
+  /// <summary>The positions of the properties in the indexed schema.</summary>
+  [EditorBrowsable(EditorBrowsableState.Never)]
+  public struct IndexKeys : IKeys
+  {
   }
 
   /// <summary>
@@ -671,25 +972,7 @@ namespace LsMsgPack.Generated
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool KeyIs(MsgPackReader r, int length, ulong first, ulong second, ulong third, ulong last)
     {
-      byte[] buffer = r.Buf;
-      int pos = r.Pos;
-      int end = r.End;
-      if (end - pos < length || (uint)end > (uint)buffer.Length)
-        return false;
-      ref byte at = ref buffer[pos];
-      if (length >= 8)
-      {
-        if (Word64(ref at) != first || Word64(ref Unsafe.Add(ref at, length - 8)) != last)
-          return false;
-        if (length > 16 && Word64(ref Unsafe.Add(ref at, 8)) != second)
-          return false;
-        return length <= 24 || Word64(ref Unsafe.Add(ref at, 16)) == third;
-      }
-      if (length >= 4)
-        return Word32(ref at) == (uint)first && Word32(ref Unsafe.Add(ref at, length - 4)) == (uint)last;
-      if (length >= 2)
-        return Word16(ref at) == (ushort)first && Word16(ref Unsafe.Add(ref at, length - 2)) == (ushort)last;
-      return at == (byte)first;
+      return MsgPackReadRun.KeyIs(r.Buf, r.Pos, MsgPackReadRun.EndOf(r), length, first, second, third, last);
     }
 
     /// <summary>
@@ -697,29 +980,61 @@ namespace LsMsgPack.Generated
     /// </summary>
     public static bool LongKeyIs(MsgPackReader r, byte[] key)
     {
-      return r.End - r.Pos >= key.Length && new ReadOnlySpan<byte>(r.Buf, r.Pos, key.Length).SequenceEqual(key);
+      return MsgPackReadRun.LongKeyIs(r.Buf, r.Pos, MsgPackReadRun.EndOf(r), key);
     }
 
-    // Little-endian whatever the machine's order, so the generator's constants mean the same everywhere (the JIT drops the test)
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Word64(ref byte at)
+    /// <summary>
+    /// The item of an array at the reader's position, by the runtime's readers: a nil or a value in another format than the compiled code reads (ObjectReader.ReadPositional's loop).
+    /// </summary>
+    /// <returns>The position after it</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int Item(ReadContext c, object target, PropReader prop, int at)
     {
-      ulong word = Unsafe.ReadUnaligned<ulong>(ref at);
-      return BitConverter.IsLittleEndian ? word : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(word);
+      MsgPackReader r = c.R;
+      r.Pos = at;
+      if (r.TryReadNil())
+        prop.ReadNil(target);
+      else
+        prop.Read(c, target);
+      return r.Pos;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint Word32(ref byte at)
+    /// <summary>
+    /// <see cref="Item(ReadContext, object, PropReader, int)"/> for a struct by reference.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int ItemByRef<T>(ReadContext c, ref T target, PropReader prop, int at)
     {
-      uint word = Unsafe.ReadUnaligned<uint>(ref at);
-      return BitConverter.IsLittleEndian ? word : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(word);
+      MsgPackReader r = c.R;
+      r.Pos = at;
+      if (r.TryReadNil())
+        ReadNil(prop, ref target);
+      else
+        Read(prop, c, ref target);
+      return r.Pos;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ushort Word16(ref byte at)
+    /// <summary>
+    /// The value of a map entry at the reader's position, by the property's reader (also a nil).
+    /// </summary>
+    /// <returns>The position after it</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int EntryValue(ReadContext c, object target, PropReader prop, int at)
     {
-      ushort word = Unsafe.ReadUnaligned<ushort>(ref at);
-      return BitConverter.IsLittleEndian ? word : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(word);
+      c.R.Pos = at;
+      prop.Read(c, target);
+      return c.R.Pos;
+    }
+
+    /// <summary>
+    /// <see cref="EntryValue(ReadContext, object, PropReader, int)"/> for a struct by reference.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int EntryValueByRef<T>(ReadContext c, ref T target, PropReader prop, int at)
+    {
+      c.R.Pos = at;
+      Read(prop, c, ref target);
+      return c.R.Pos;
     }
 
     /// <summary>

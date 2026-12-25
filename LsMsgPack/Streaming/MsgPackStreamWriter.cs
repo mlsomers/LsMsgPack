@@ -643,9 +643,9 @@ namespace LsMsgPack.Streaming
             LsMsgPackSerializer.TypedWriter<T>.SerializeInSlot(_serializer, value, null, out byte[] unused, this);
         }
         else if (head != null)
-          _serializer.SerializeBody(head, typeof(T), value, LsMsgPackSerializer.TypedWriter<T>.Write, _depth, this, BodyPath());
+          _serializer.SerializeBody(head, typeof(T), value, LsMsgPackSerializer.TypedWriter<T>.WriteOrNull, _depth, this, BodyPath());
         else
-          _serializer.Serialize(typeof(T), value, LsMsgPackSerializer.TypedWriter<T>.Write, null, out byte[] unused, this);
+          _serializer.Serialize(typeof(T), value, LsMsgPackSerializer.TypedWriter<T>.WriteOrNull, null, out byte[] unused, this);
       }
       catch
       {

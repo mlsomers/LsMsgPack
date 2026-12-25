@@ -90,6 +90,9 @@ namespace LsMsgPackUnitTests
     [JsonConverter(typeof(JsonNumberEnumConverter<EnStj>))] public EnStj StjAsNumber { get; set; }
     [MsgPack.Serialization.MessagePackEnumMember(SerializationMethod = MsgPack.Serialization.EnumMemberSerializationMethod.ByName)] public EnColour CliMember { get; set; }
     [MsgPack.Serialization.MessagePackEnumMember] public EnCli CliMemberDefault { get; set; } // Default: the enum decides
+    [MessagePack.MessagePackFormatter(typeof(MessagePack.Formatters.EnumAsStringFormatterFactory<EnColour>))] public EnColour MpcMember { get; set; } // MessagePack-CSharp 4
+    [MessagePack.MessagePackFormatter(typeof(MessagePack.Formatters.EnumAsStringFormatter<EnColour>))] public EnColour Mpc3Member { get; set; } // and 3
+    [MessagePack.MessagePackFormatter(typeof(MessagePack.Formatters.GenericEnumFormatter<EnStj>))] public EnStj Mpc3AsNumber { get; set; }
   }
 
   /// <summary>
@@ -349,7 +352,8 @@ namespace LsMsgPackUnitTests
       EnForeign value = new EnForeign()
       {
         Stj = EnStj.Right, StjGeneric = EnStjGeneric.Down, Newtonsoft = EnNewtonsoft.South, NewtonsoftDerived = EnNewtonsoftDerived.West, Cli = EnCli.Beta, CliNumbers = EnCliNumbers.Beta,
-        StjMember = EnColour.Blue, NewtonsoftMember = EnColour.Green, StjAsNumber = EnStj.Right, CliMember = EnColour.Blue, CliMemberDefault = EnCli.Beta
+        StjMember = EnColour.Blue, NewtonsoftMember = EnColour.Green, StjAsNumber = EnStj.Right, CliMember = EnColour.Blue, CliMemberDefault = EnCli.Beta,
+        MpcMember = EnColour.Blue, Mpc3Member = EnColour.Green, Mpc3AsNumber = EnStj.Right
       };
       MsgPackSettings settings = new MsgPackSettings() { UseIndexedSchema = false, ObjectLayout = ObjectLayout.Map, EnumFormat = EnumFormat.Number };
       byte[] data = Serializer.Serialize(value, settings);
@@ -365,12 +369,18 @@ namespace LsMsgPackUnitTests
       Assert.AreEqual(1L, Convert.ToInt64(written[nameof(EnForeign.StjAsNumber)]), "JsonNumberEnumConverter on the member wins over the enum's JsonStringEnumConverter");
       Assert.AreEqual("Blue", written[nameof(EnForeign.CliMember)]);
       Assert.AreEqual("Beta", written[nameof(EnForeign.CliMemberDefault)]);
+      Assert.AreEqual("Blue", written[nameof(EnForeign.MpcMember)]);
+      Assert.AreEqual("Green", written[nameof(EnForeign.Mpc3Member)]);
+      Assert.AreEqual((long)EnStj.Right, Convert.ToInt64(written[nameof(EnForeign.Mpc3AsNumber)]));
 
       EnForeign back = Serializer.Deserialize<EnForeign>(data, settings);
       Assert.AreEqual(EnStj.Right, back.Stj);
       Assert.AreEqual(EnNewtonsoftDerived.West, back.NewtonsoftDerived);
       Assert.AreEqual(EnStj.Right, back.StjAsNumber);
       Assert.AreEqual(EnCli.Beta, back.CliMemberDefault);
+      Assert.AreEqual(EnColour.Blue, back.MpcMember);
+      Assert.AreEqual(EnColour.Green, back.Mpc3Member);
+      Assert.AreEqual(EnStj.Right, back.Mpc3AsNumber);
     }
 
     [TestMethod]
@@ -504,4 +514,22 @@ namespace MsgPack.Serialization
   {
     public EnumMemberSerializationMethod SerializationMethod { get; set; }
   }
+}
+
+namespace MessagePack
+{
+  // MessagePack-CSharp's attribute, with the formatters of its versions 3 and 4 (LsMsgPackInteropTests tests version 4 itself)
+  [AttributeUsage(AttributeTargets.Enum | AttributeTargets.Property | AttributeTargets.Field)]
+  public sealed class MessagePackFormatterAttribute : Attribute
+  {
+    public MessagePackFormatterAttribute(Type factoryType) { FactoryType = factoryType; }
+    public Type FactoryType { get; }
+  }
+}
+
+namespace MessagePack.Formatters
+{
+  public sealed class EnumAsStringFormatterFactory<T> { }
+  public sealed class EnumAsStringFormatter<T> { }
+  public sealed class GenericEnumFormatter<T> { }
 }

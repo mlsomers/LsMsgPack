@@ -2,11 +2,11 @@
 
 MsgPack standardizes the value types (integers, strings, binary data, arrays, maps, extensions), their bytes and one extension: the timestamp. How a .NET class, a `Guid` or a `decimal` is written is up to each library (see the proposal [msgpack/msgpack#334](https://github.com/msgpack/msgpack/pull/334)). So every library can read LsMsgPack's bytes, but whether it gets the objects back depends on the settings below.
 
-*Tested* means checked by the `LsMsgPackInteropTests` project (MessagePack-CSharp 3.1.12 and Nerdbank.MessagePack 1.4.104, with the invoice model of the benchmark), or by hand for Python (msgpack 1.2.2) and JavaScript (@msgpack/msgpack 3.1.3).
+*Tested* means checked by the `LsMsgPackInteropTests` project (MessagePack-CSharp 4.1.2 and Nerdbank.MessagePack 1.4.108, with the invoice model of the benchmark), or by hand for Python (msgpack 1.2.2) and JavaScript (@msgpack/msgpack 3.1.3).
 
 | Library | LsMsgPackDebug writes, the library reads | The library writes, LsMsgPackDebug reads |
 |---|---|---|
-| [MessagePack-CSharp](#messagepack-csharp) | contractless resolver, `NativeGuidResolver` and a formatter for LsMsgPack's decimal | maps (contractless) |
+| [MessagePack-CSharp](#messagepack-csharp) | `WithContractless()`, `DotNetOptimizedGuidFormatter` and a formatter for LsMsgPack's decimal | maps (contractless) |
 | [Nerdbank.MessagePack](#nerdbankmessagepack) | decimal extension type code 1 | two extensions registered in LsMsgPackDebug (Guid and decimal) |
 | [Python, JavaScript](#python-and-javascript) | decode Guids and decimals (snippets below) | Guids as bytes in .NET order, decimals as strings |
 | [Other libraries](#other-libraries-not-tested) | maps keyed by property names | maps keyed by property names |
@@ -21,7 +21,7 @@ LsMsgPack has ready-made options that match the **default settings** of other li
 
 | Preset | Writes | Tested |
 |---|---|---|
-| `LsMsgPackPresets.MessagePackCSharp()` | names, every value, no type ids, public fields (after the properties), Guid and decimal as strings, `DateTime` as a timestamp (`DateTimeKind.Unspecified` taken as UTC), `DateTimeOffset` as `[clock time, offset in minutes]` (the offset is kept), `BigInteger`, `Int128` and `UInt128` as bin (little-endian) | the same bytes as `ContractlessStandardResolver.Options` for the 100 invoices, a class with `DateTimeOffset`, `Guid`, `decimal`, and one with big integers; a class with public fields (`PresetFieldTests`); both directions |
+| `LsMsgPackPresets.MessagePackCSharp()` | names, every value, no type ids, public fields (after the properties), Guid and decimal as strings, `DateTime` as a timestamp (`DateTimeKind.Unspecified` taken as UTC), `DateTimeOffset` as `[clock time, offset in minutes]` (the offset is kept), `BigInteger`, `Int128` and `UInt128` as bin (little-endian) | the same bytes as `MessagePackFormatterFactory.Default.WithContractless()` for the 100 invoices, a class with `DateTimeOffset`, `Guid`, `decimal`, and one with big integers; a class with public fields (`PresetFieldTests`); both directions |
 | `LsMsgPackPresets.Nerdbank()` | names, every value, no type ids, public fields (after the properties), decimal as extension type 4, reads Nerdbank's Guid (extension type 2); Guids are written as bin 16, which Nerdbank reads. `DateTime` as a timestamp, `DateTimeOffset` is LsMsgPack's default, the same as Nerdbank's | the invoices and a class with public fields with a default `MessagePackSerializer`, both directions |
 | `LsMsgPackPresets.Generic()` | Python, JavaScript, Go, Rust...: names, every value, no type ids, only the fields that opt in (`[DataMember]`, `[JsonInclude]`...), Guid and decimal as strings, dates as timestamps (also `DateTimeOffset`, the offset is lost) | the values as MessagePack-CSharp reads them untyped |
 | `LsMsgPackPresets.LsMsgPack()` | LsMsgPack's defaults (the indexed schema, `DateTime` as extension type 6) | `CrossLibraryTests` |
@@ -30,7 +30,7 @@ LsMsgPack has ready-made options that match the **default settings** of other li
 using LsMsgPack;
 
 LsMsgPackSerializer serializer = new LsMsgPackSerializer(LsMsgPackPresets.MessagePackCSharp());
-byte[] bytes = serializer.Serialize(invoice); // read by MessagePackSerializer.Deserialize<Invoice>(bytes, ContractlessStandardResolver.Options)
+byte[] bytes = serializer.Serialize(invoice); // read by MessagePackSerializer.Deserialize<Invoice>(bytes, options) with MessagePackFormatterFactory.Default.WithContractless()
 ```
 
 The presets set these options of LsMsgPack (its defaults are what `LsMsgPackPresets.LsMsgPack()` writes; `UnspecifiedDateTimeKind` is shared with LsMsgPackDebug):
@@ -82,7 +82,7 @@ Invoice read = MsgPackSerializer.Deserialize<Invoice>(bytes, compatible);
 | .NET | LsMsgPackDebug | MessagePack-CSharp (default) | Result |
 |---|---|---|---|
 | integers, `float`, `double`, `bool`, `string`, `byte[]`, null | the formats of the spec, integers in the smallest one | the same bytes | tested |
-| enums | their number (by name with `EnumFormat.Name` or an attribute, see [Enums.md](Enums.md)) | the same bytes (by name: `EnumAsStringFormatter<T>` or `DynamicEnumAsStringResolver`) | tested, also by name and Nerdbank's `SerializeEnumValuesByName` |
+| enums | their number (by name with `EnumFormat.Name` or an attribute, see [Enums.md](Enums.md)) | the same bytes (by name: `EnumAsStringFormatterFactory<T>` or `GenericEnumAsStringFormatterFactory`) | tested, also by name and Nerdbank's `SerializeEnumValuesByName` |
 | arrays and lists, dictionaries | array, map | the same bytes | tested |
 | a single `KeyValuePair<,>` (not in a collection) | array `[key, value]` | the same bytes | tested (LsMsgPackDebug's own bytes) |
 | other collections of `KeyValuePair<,>` (`List<KeyValuePair<,>>`...) | map, like a dictionary (duplicate keys are kept) | array of `[key, value]` arrays (Nerdbank.MessagePack: array of maps `{ Key, Value }`) | incompatible (measured, not in the interop tests) |
@@ -96,57 +96,66 @@ Invoice read = MsgPackSerializer.Deserialize<Invoice>(bytes, compatible);
 | multidimensional arrays | `[length0, length1, ..., [items]]` | the same bytes | tested (Nerdbank: nested arrays) |
 | `BitArray`, immutable and frozen collections | array (of booleans), array or map | the same bytes | tested (`BitArray`, `ImmutableArray`, `ImmutableList`, `ImmutableDictionary`) |
 | `BigInteger`, `Int128`, `UInt128` | integer when it fits in 64 bits, otherwise extension type -2 (big-endian two's complement, as short as possible) | bin, little-endian (always 16 bytes for `Int128`) | LsMsgPackDebug reads the bin, `BigIntegerFormat.Binary` (LsMsgPack) writes it. Nerdbank: integers too, beyond 64 bits its own extension types 3, 5 and 6 |
-| `Guid` | bin 16 in the byte order of `Guid.ToByteArray()` | a string of 36 characters | LsMsgPackDebug reads the string, configure MessagePack-CSharp to read bin 16 (`NativeGuidResolver` writes the same bytes as LsMsgPackDebug) |
+| `Guid` | bin 16 in the byte order of `Guid.ToByteArray()` | a string of 36 characters | LsMsgPackDebug reads the string, configure MessagePack-CSharp to read bin 16 (`DotNetOptimizedGuidFormatter` writes the same bytes as LsMsgPackDebug) |
 | `decimal` | extension type 1: the 16 bytes of `System.Decimal` | a string (`"1234.50"`) | LsMsgPackDebug reads the string, MessagePack-CSharp needs a formatter for the extension |
 | `DateTimeOffset` | `[the moment as a timestamp, the offset in minutes]` (Nerdbank's bytes) | `[the clock time as a timestamp, the offset in minutes]` | the same shape, another moment: `DateTimeOffsetFormat.ClockTimeAndOffset` writes MessagePack-CSharp's bytes (tested) |
 | class | map keyed by property names (or the indexed schema), or with `ObjectLayout.Array` an array of the values | array (`[Key(0)]`), or map keyed by names (`[Key("Name")]`, contractless) | maps: tested. Arrays: the same bytes with `ObjectLayout.Array` in the order of the keys (see below), tested |
-| polymorphic value | type id in the object's map (key `""`) | `[Union]`: array of the union key and the object | incompatible |
+| polymorphic value | type id in the object's map (key `""`) | `[UnionTag]`: array of the union key and the object | incompatible |
 | default values | left out | written | see above |
 
 JSON document types (`JsonElement`, `JsonDocument`, `JsonNode`, Json.NET's `JObject`...) aren't supported: MsgPack has no form for them. Hold the JSON text in a `string`, or the values in a class of your own (analyzer [LSMP009](Analyzers.md#lsmp009-json-document-type-is-not-serialized)).
 
 ## MessagePack-CSharp
 
-Tested with 3.1.12: all 100 invoices of the benchmark read back identical in both directions.
+Tested with 4.1.2: all 100 invoices of the benchmark read back identical in both directions. The code below is for version 4. Version 3 has the same wire format under other names, see its [migration guide](https://github.com/Cysharp/MessagePack-CSharp/blob/master/doc/migrating_v3-v4.md).
 
-**LsMsgPackDebug writes, MessagePack-CSharp reads.** Read objects as maps keyed by property names (the contractless resolver, or `[MessagePackObject(keyAsPropertyName: true)]`), Guids as binary (`NativeGuidResolver`) and add a formatter for LsMsgPack's decimal:
+**LsMsgPackDebug writes, MessagePack-CSharp reads.** Read objects as maps keyed by property names (`WithContractless()`, or `[MessagePackObject(keyAsPropertyName: true)]`), Guids as binary (`DotNetOptimizedGuidFormatter`) and add a formatter for LsMsgPack's decimal:
 
 ```csharp
 using MessagePack;
 using MessagePack.Formatters;
-using MessagePack.Resolvers;
 
-MessagePackSerializerOptions options = MessagePackSerializerOptions.Standard.WithResolver(CompositeResolver.Create(
-  new IMessagePackFormatter[] { LsMsgPackDecimalFormatter.Instance },
-  new IFormatterResolver[] { NativeGuidResolver.Instance, ContractlessStandardResolver.Instance }));
+// Keep the options in a static field: the resolver holds the formatters
+MessagePackSerializerOptions options = new MessagePackSerializerOptions(new MessagePackFormatterResolver(
+  new LsMsgPackFormatterFactory(), MessagePackFormatterFactory.Default.WithContractless()));
 
 Invoice invoice = MessagePackSerializer.Deserialize<Invoice>(bytes, options);
 ```
 
 ```csharp
-using System.Buffers;
-using System.Runtime.InteropServices;
-
-/// <summary>
-/// LsMsgPack's decimal: extension type 1 with the 16 bytes of System.Decimal (little-endian)
-/// </summary>
-public sealed class LsMsgPackDecimalFormatter : IMessagePackFormatter<decimal>
+public sealed partial class LsMsgPackFormatterFactory : MessagePackFormatterFactory
 {
-  public static readonly LsMsgPackDecimalFormatter Instance = new LsMsgPackDecimalFormatter();
+  public override object CreateFormatter<TWriteBuffer, TReadBuffer>(Type type)
+  {
+    if (type == typeof(Guid))
+      return new DotNetOptimizedGuidFormatter<TWriteBuffer, TReadBuffer>();
+    if (type == typeof(decimal))
+      return new LsMsgPackDecimalFormatter<TWriteBuffer, TReadBuffer>();
+    return null; // the next factory
+  }
+}
 
-  public void Serialize(ref MessagePackWriter writer, decimal value, MessagePackSerializerOptions options)
+public sealed partial class LsMsgPackDecimalFormatter<TWriteBuffer, TReadBuffer> : IMessagePackFormatter<TWriteBuffer, TReadBuffer, decimal>
+{
+  public void Initialize(MessagePackFormatterResolver resolver) { }
+
+  public void Serialize(ref TWriteBuffer buffer, ref SerializeState state, decimal value)
   {
     byte[] bytes = new byte[16];
     MemoryMarshal.Write(bytes, in value);
-    writer.WriteExtensionFormat(new ExtensionResult(1, bytes));
+    buffer.WriteExtHeader(1, bytes.Length);
+    buffer.WriteRaw(bytes);
   }
 
-  public decimal Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+  public void Deserialize(ref TReadBuffer buffer, ref DeserializeState state, ref decimal value)
   {
-    ExtensionResult ext = reader.ReadExtensionFormat();
-    if (ext.TypeCode != 1 || ext.Data.Length != 16)
-      throw new MessagePackSerializationException($"Expected an LsMsgPack decimal (extension type 1, 16 bytes) but found extension type {ext.TypeCode} ({ext.Data.Length} bytes)");
-    return MemoryMarshal.Read<decimal>(ext.Data.ToArray());
+    (sbyte typeCode, int length) = buffer.ReadExtHeader();
+    if (typeCode != 1 || length != 16)
+      throw new MessagePackSerializationException($"Expected an LsMsgPack decimal (extension type 1, 16 bytes) but found extension type {typeCode} ({length} bytes)");
+    if (!buffer.TryGetSpan(length, out ReadOnlySpan<byte> bytes))
+      throw new MessagePackSerializationException("The LsMsgPack decimal is truncated");
+    value = MemoryMarshal.Read<decimal>(bytes);
+    buffer.Advance(length);
   }
 }
 ```
@@ -157,11 +166,11 @@ With these options MessagePack-CSharp also writes what LsMsgPackDebug reads.
 
 - Write objects as maps keyed by property names (contractless, `keyAsPropertyName: true`, or string keys equal to the property names), or use integer keys (arrays) with the settings below.
 - Guids and decimals: LsMsgPackDebug reads the default strings.
-- LZ4 compression (`WithCompression`, extension types 98 and 99): LsMsgPack reads both modes with `Compression = Lz4Compression.Block` (or `BlockArray`) of the package LsMsgPack.Lz4, and MessagePack-CSharp reads what it writes with `WithCompression`. See [Compression.md](Compression.md).
+- LZ4 compression (`WithLz4Block()` or `WithLz4BlockArray()` of the package MessagePack.LZ4, extension types 98 and 99): LsMsgPack reads both modes with `Compression = Lz4Compression.Block` (or `BlockArray`) of the package LsMsgPack.Lz4, and MessagePack-CSharp reads what it writes with either. See [Compression.md](Compression.md).
 - Do not use the typeless serializer (extension type 100).
 
 ```csharp
-byte[] bytes = MessagePackSerializer.Serialize(invoice, ContractlessStandardResolver.Options);
+byte[] bytes = MessagePackSerializer.Serialize(invoice, new MessagePackSerializerOptions(MessagePackFormatterFactory.Default.WithContractless()));
 Invoice read = MsgPackSerializer.Deserialize<Invoice>(bytes, new MsgPackSettings() { UseIndexedSchema = false });
 ```
 
@@ -181,11 +190,11 @@ MsgPackSettings positional = new MsgPackSettings()
 
 A nil sets the property to null (the type's default for value types), as MessagePack-CSharp does. Only with `FilterDefaultValues` in the `DynamicFilters` (the default, not in these settings) does LsMsgPackDebug read a nil as the value of the property's `[DefaultValue]`, which is the value it left out. A value missing after the end of the array leaves the property as the constructor made it.
 
-**Incompatible**: `[Union]` and `DateTimeKind.Unspecified` (see the settings above). `DateTimeOffset` needs `DateTimeOffsetFormat.ClockTimeAndOffset`.
+**Incompatible**: `[UnionTag]` and `DateTimeKind.Unspecified` (see the settings above). `DateTimeOffset` needs `DateTimeOffsetFormat.ClockTimeAndOffset`.
 
 ## Nerdbank.MessagePack
 
-Nerdbank.MessagePack is the newer library of MessagePack-CSharp's maintainer. It writes objects as maps keyed by property names and writes every value, like LsMsgPackDebug with the settings above. Tested with 1.4.104: all 100 invoices read back identical in both directions. The differences:
+Nerdbank.MessagePack is the newer library of MessagePack-CSharp's maintainer. It writes objects as maps keyed by property names and writes every value, like LsMsgPackDebug with the settings above. Tested with 1.4.108: all 100 invoices read back identical in both directions. The differences:
 
 - `Guid`: extension type 2 with the bytes in big-endian (RFC 4122) order. It also reads LsMsgPackDebug's bin 16.
 - `decimal`: extension type 4 with the same 16 bytes as LsMsgPack's extension type 1. Its extension type 1 is an object reference.
